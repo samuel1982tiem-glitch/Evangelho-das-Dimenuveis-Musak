@@ -74,3 +74,22 @@ export interface PlaybackState {
   shuffle: boolean;
   repeatMode: RepeatMode;
 }
+
+export type EqualizerPresetId =
+  | 'flat'
+  | 'bass_boost'
+  | 'rock'
+  | 'pop'
+  | 'jazz'
+  | 'classical'
+  | 'electronic'
+  | 'vocal'
+  | 'treble_boost'
+  | 'custom';
+
+export interface EqualizerSettings {
+  enabled: boolean;
+  preset: EqualizerPresetId;
+  bands: [number, number, number, number, number];
+}
+

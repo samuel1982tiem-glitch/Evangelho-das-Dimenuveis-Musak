@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Album, PlaybackState, RepeatMode, Track } from '../types/musak';
+import type { Album, EqualizerSettings, PlaybackState, RepeatMode, Track } from '../types/musak';
+import { EQUALIZER_BANDS } from '../lib/equalizer';
 import { isAndroidNative, MusakNative } from '../lib/nativeBridge';
 import { readArtworkDataUrl, readAudioPlaybackUrl } from '../lib/storage';
 
@@ -15,11 +16,19 @@ const INITIAL_STATE: PlaybackState = {
   repeatMode: 'off',
 };
 
-export function useMusakPlayer(albums: Album[], tracks: Track[]) {
+export function useMusakPlayer(
+  albums: Album[],
+  tracks: Track[],
+  equalizer: EqualizerSettings
+) {
   const [state, setState] = useState<PlaybackState>(INITIAL_STATE);
   const [shuffledOrder, setShuffledOrder] = useState<string[]>([]);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const activeObjectUrlRef = useRef<string | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const eqFiltersRef = useRef<BiquadFilterNode[]>([]);
+  const eqSourceRef = useRef<MediaElementAudioSourceNode | null>(null);
+  const eqSettingsRef = useRef<EqualizerSettings>(equalizer);
   const stateRef = useRef<PlaybackState>(state);
   const tracksRef = useRef<Track[]>(tracks);
   const albumsRef = useRef<Album[]>(albums);
@@ -29,6 +38,57 @@ export function useMusakPlayer(albums: Album[], tracks: Track[]) {
   tracksRef.current = tracks;
   albumsRef.current = albums;
   shuffledOrderRef.current = shuffledOrder;
+  eqSettingsRef.current = equalizer;
+
+  const ensureWebEqualizerGraph = useCallback(async () => {
+    const audio = audioRef.current;
+    if (!audio || isAndroidNative()) return;
+
+    try {
+      if (!audioCtxRef.current) {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const source = ctx.createMediaElementSource(audio);
+        const filters = EQUALIZER_BANDS.map((band, idx) => {
+          const filter = ctx.createBiquadFilter();
+          filter.type =
+            idx === 0
+              ? 'lowshelf'
+              : idx === EQUALIZER_BANDS.length - 1
+                ? 'highshelf'
+                : 'peaking';
+          filter.frequency.value = band.freqHz;
+          if (filter.type === 'peaking') {
+            filter.Q.value = 1.0;
+          }
+          filter.gain.value = eqSettingsRef.current.enabled
+            ? (eqSettingsRef.current.bands[idx] ?? 0)
+            : 0;
+          return filter;
+        });
+
+        let prev: AudioNode = source;
+        for (const f of filters) {
+          prev.connect(f);
+          prev = f;
+        }
+        prev.connect(ctx.destination);
+
+        audioCtxRef.current = ctx;
+        eqSourceRef.current = source;
+        eqFiltersRef.current = filters;
+      }
+
+      if (audioCtxRef.current.state === 'suspended') {
+        await audioCtxRef.current.resume().catch(() => undefined);
+      }
+    } catch {
+      // Fall back silently to direct HTMLAudio playback if Web Audio is unavailable
+    }
+  }, []);
 
   const trackById = useMemo(() => {
     const map = new Map<string, Track>();
@@ -103,6 +163,7 @@ export function useMusakPlayer(albums: Album[], tracks: Track[]) {
 
       if (autoPlay) {
         try {
+          await ensureWebEqualizerGraph();
           await audio.play();
           setState((prev) => ({ ...prev, isPlaying: true }));
         } catch {
@@ -110,7 +171,7 @@ export function useMusakPlayer(albums: Album[], tracks: Track[]) {
         }
       }
     },
-    []
+    [ensureWebEqualizerGraph]
   );
 
   const playQueue = useCallback(
@@ -166,6 +227,10 @@ export function useMusakPlayer(albums: Album[], tracks: Track[]) {
           });
         const startIdx = Math.max(0, nativeItems.findIndex((x) => x.trackId === startId));
         await MusakNative.setShuffle({ shuffle: useShuffle });
+        await MusakNative.setEqualizer({
+          enabled: eqSettingsRef.current.enabled,
+          bands: eqSettingsRef.current.bands,
+        }).catch(() => undefined);
         await MusakNative.setPlaybackQueue({
           items: nativeItems,
           startIndex: startIdx,
@@ -192,11 +257,12 @@ export function useMusakPlayer(albums: Album[], tracks: Track[]) {
     const audio = audioRef.current;
     if (!audio) return;
     if (audio.paused) {
+      await ensureWebEqualizerGraph();
       await audio.play().catch(() => undefined);
     } else {
       audio.pause();
     }
-  }, []);
+  }, [ensureWebEqualizerGraph]);
 
   const stop = useCallback(async () => {
     setShuffledOrder([]);
@@ -436,7 +502,12 @@ export function useMusakPlayer(albums: Album[], tracks: Track[]) {
             : prev.durationSec,
       }));
     };
-    const onPlay = () => setState((prev) => ({ ...prev, isPlaying: true }));
+    const onPlay = () => {
+      if (audioCtxRef.current?.state === 'suspended') {
+        void audioCtxRef.current.resume().catch(() => undefined);
+      }
+      setState((prev) => ({ ...prev, isPlaying: true }));
+    };
     const onPause = () => setState((prev) => ({ ...prev, isPlaying: false }));
     const onEnded = () => {
       if (stateRef.current.repeatMode === 'one') {
@@ -483,8 +554,28 @@ export function useMusakPlayer(albums: Album[], tracks: Track[]) {
       if (activeObjectUrlRef.current) {
         URL.revokeObjectURL(activeObjectUrlRef.current);
       }
+      if (audioCtxRef.current) {
+        void audioCtxRef.current.close().catch(() => undefined);
+        audioCtxRef.current = null;
+        eqFiltersRef.current = [];
+        eqSourceRef.current = null;
+      }
     };
   }, [next, previous, seekTo, togglePlayPause]);
+
+  // Sync Equalizer settings to active Web Audio filters or Android ExoPlayer
+  useEffect(() => {
+    if (isAndroidNative()) {
+      void MusakNative.setEqualizer({
+        enabled: equalizer.enabled,
+        bands: equalizer.bands,
+      }).catch(() => undefined);
+      return;
+    }
+    eqFiltersRef.current.forEach((filter, idx) => {
+      filter.gain.value = equalizer.enabled ? (equalizer.bands[idx] ?? 0) : 0;
+    });
+  }, [equalizer]);
 
   return {
     state,

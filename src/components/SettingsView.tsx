@@ -1,7 +1,7 @@
-import { Bell, CheckCircle2, AlertTriangle, FolderArchive, RefreshCw, Upload } from 'lucide-react';
+import { Bell, CheckCircle2, AlertTriangle, FolderArchive, RefreshCw, SlidersHorizontal, Upload } from 'lucide-react';
 import type { TranslationDictionary } from '../i18n/translations';
 import { isAndroidNative } from '../lib/nativeBridge';
-import type { Language, ThemeMode } from '../types/musak';
+import type { EqualizerSettings, Language, ThemeMode } from '../types/musak';
 
 interface SettingsViewProps {
   language: Language;
@@ -9,10 +9,12 @@ interface SettingsViewProps {
   missingFilesCount: number;
   verifyingIntegrity: boolean;
   notificationsGranted: boolean;
+  equalizer: EqualizerSettings;
   t: TranslationDictionary;
   onChangeLanguage: (lang: Language) => void;
   onChangeTheme: (theme: ThemeMode) => void;
   onVerifyIntegrity: () => void;
+  onOpenEqualizer: () => void;
   onOpenImport: () => void;
   onOpenExport: () => void;
   onRequestNotifications: () => void;
@@ -24,10 +26,12 @@ export function SettingsView({
   missingFilesCount,
   verifyingIntegrity,
   notificationsGranted,
+  equalizer,
   t,
   onChangeLanguage,
   onChangeTheme,
   onVerifyIntegrity,
+  onOpenEqualizer,
   onOpenImport,
   onOpenExport,
   onRequestNotifications,
@@ -124,6 +128,26 @@ export function SettingsView({
             </div>
           </div>
         )}
+
+        {/* Equalizer */}
+        <div className="space-y-3 pt-4 border-t border-black/8 dark:border-white/8">
+          <span className="block text-sm font-medium">{t.equalizerTitle}</span>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] max-w-md">
+              {equalizer.enabled
+                ? t.equalizerPresets[equalizer.preset]
+                : t.equalizerOffLabel}
+            </p>
+            <button
+              type="button"
+              onClick={onOpenEqualizer}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-medium flex items-center gap-2 transition-colors whitespace-nowrap"
+            >
+              <SlidersHorizontal size={16} />
+              <span>{t.equalizerTitle}</span>
+            </button>
+          </div>
+        </div>
 
         {/* Import */}
         <div className="space-y-3 pt-4 border-t border-black/8 dark:border-white/8">

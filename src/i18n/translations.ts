@@ -112,6 +112,27 @@ export interface TranslationDictionary {
   importInvalidZipError: string;
   importStructureHint: string;
   importFailed: string;
+  equalizerTitle: string;
+  equalizerSubtitle: string;
+  equalizerButton: string;
+  equalizerToggleLabel: string;
+  equalizerOffLabel: string;
+  equalizerPresetsLabel: string;
+  equalizerBandsLabel: string;
+  equalizerReset: string;
+  equalizerPresets: Record<
+    | 'flat'
+    | 'bass_boost'
+    | 'rock'
+    | 'pop'
+    | 'jazz'
+    | 'classical'
+    | 'electronic'
+    | 'vocal'
+    | 'treble_boost'
+    | 'custom',
+    string
+  >;
   settingsTitle: string;
   languageLabel: string;
   languageEnglish: string;
@@ -263,6 +284,26 @@ const en: TranslationDictionary = {
   importInvalidZipError: 'Please select a valid .zip archive.',
   importStructureHint: 'Supports MUSAK ZIP exports or folders with Cover.jpg, Lyrics/*.txt, and MP3/M4A/WAV files. Valid 320 kbps MP3s are kept without re-encoding.',
   importFailed: 'ZIP import failed.',
+  equalizerTitle: 'Equalizer',
+  equalizerSubtitle: 'Shape playback tone across five frequency bands with ready-made audio presets.',
+  equalizerButton: 'Open Equalizer',
+  equalizerToggleLabel: 'Enable equalizer',
+  equalizerOffLabel: 'Off (Flat)',
+  equalizerPresetsLabel: 'Presets',
+  equalizerBandsLabel: 'Frequency Bands',
+  equalizerReset: 'Reset',
+  equalizerPresets: {
+    flat: 'Flat',
+    bass_boost: 'Bass Boost',
+    rock: 'Rock',
+    pop: 'Pop',
+    jazz: 'Jazz',
+    classical: 'Classical',
+    electronic: 'Electronic',
+    vocal: 'Vocal',
+    treble_boost: 'Treble Boost',
+    custom: 'Custom',
+  },
   settingsTitle: 'Settings',
   languageLabel: 'Interface language',
   languageEnglish: 'English',
@@ -415,6 +456,26 @@ const ptBR: TranslationDictionary = {
   importInvalidZipError: 'Selecione um arquivo .zip válido.',
   importStructureHint: 'Suporta exportações ZIP do MUSAK ou pastas com Cover.jpg, Lyrics/*.txt e arquivos MP3/M4A/WAV. MP3s em 320 kbps são mantidos sem recodificação.',
   importFailed: 'Falha na importação do ZIP.',
+  equalizerTitle: 'Equalizador',
+  equalizerSubtitle: 'Ajuste o timbre da reprodução em cinco faixas de frequência com predefinições comuns.',
+  equalizerButton: 'Abrir Equalizador',
+  equalizerToggleLabel: 'Ativar equalizador',
+  equalizerOffLabel: 'Desativado',
+  equalizerPresetsLabel: 'Predefinições',
+  equalizerBandsLabel: 'Faixas de Frequência',
+  equalizerReset: 'Redefinir',
+  equalizerPresets: {
+    flat: 'Plano',
+    bass_boost: 'Graves',
+    rock: 'Rock',
+    pop: 'Pop',
+    jazz: 'Jazz',
+    classical: 'Clássica',
+    electronic: 'Eletrônica',
+    vocal: 'Vocal',
+    treble_boost: 'Agudos',
+    custom: 'Personalizado',
+  },
   settingsTitle: 'Ajustes',
   languageLabel: 'Idioma da interface',
   languageEnglish: 'English',

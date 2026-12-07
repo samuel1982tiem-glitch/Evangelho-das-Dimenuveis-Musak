@@ -107,6 +107,7 @@ export interface MusakNativePlugin {
   setVolume(options: { volume: number }): Promise<void>;
   setShuffle(options: { shuffle: boolean }): Promise<void>;
   setRepeatMode(options: { repeatMode: RepeatMode }): Promise<void>;
+  setEqualizer(options: { enabled: boolean; bands: number[] }): Promise<void>;
   getPlaybackState(): Promise<NativePlaybackState>;
   pickZipFile(): Promise<NativePickedZip>;
   importLibraryZip(options: { jobId: string; sourceUri: string }): Promise<NativeZipImportResult>;

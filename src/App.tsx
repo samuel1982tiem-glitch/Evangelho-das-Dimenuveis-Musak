@@ -8,21 +8,24 @@ import {
 } from 'lucide-react';
 import { MusakLogo } from './components/MusakLogo';
 import { detectDefaultLanguage, translations } from './i18n/translations';
-import type { Album, Language, ThemeMode, Track } from './types/musak';
+import type { Album, EqualizerSettings, Language, ThemeMode, Track } from './types/musak';
 import {
   deleteAlbumAndTracks,
   deleteTrackRecordAndFiles,
   getAllAlbums,
   getAllTracks,
+  loadEqualizerPreference,
   loadLanguagePreference,
   loadThemePreference,
   saveAlbum,
+  saveEqualizerPreference,
   saveLanguagePreference,
   saveThemePreference,
   saveTrack,
   saveTracksBatch,
   verifyTracksIntegrity,
 } from './lib/storage';
+import { DEFAULT_EQUALIZER_SETTINGS } from './lib/equalizer';
 import { useMusakPlayer } from './hooks/useMusakPlayer';
 import { ArtworkBox } from './components/ArtworkBox';
 import { AlbumFormModal } from './components/AlbumFormModal';
@@ -32,6 +35,7 @@ import { LyricsModal } from './components/LyricsModal';
 import { FullPlayerModal, MiniPlayerBar } from './components/NowPlayingView';
 import { ExportView } from './components/ExportView';
 import { ImportView } from './components/ImportView';
+import { EqualizerModal, EqualizerView } from './components/EqualizerView';
 import { SettingsView } from './components/SettingsView';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { isAndroidNative, MusakNative } from './lib/nativeBridge';
@@ -48,8 +52,12 @@ export default function App() {
   const [albums, setAlbums] = useState<Album[]>([]);
   const [tracks, setTracks] = useState<Track[]>([]);
   const [activeTab, setActiveTab] = useState<ActiveTab>('library');
-  const [settingsSubView, setSettingsSubView] = useState<'main' | 'export' | 'import'>('main');
+  const [settingsSubView, setSettingsSubView] = useState<'main' | 'export' | 'import' | 'equalizer'>('main');
   const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
+  const [equalizer, setEqualizer] = useState<EqualizerSettings>(() => ({
+    ...DEFAULT_EQUALIZER_SETTINGS,
+    bands: [...DEFAULT_EQUALIZER_SETTINGS.bands],
+  }));
 
   // Modals
   const [albumModalOpen, setAlbumModalOpen] = useState(false);
@@ -59,6 +67,7 @@ export default function App() {
   const [editingTrack, setEditingTrack] = useState<Track | null>(null);
 
   const [lyricsTrack, setLyricsTrack] = useState<Track | null>(null);
+  const [equalizerModalOpen, setEqualizerModalOpen] = useState(false);
   const [playerExpanded, setPlayerExpanded] = useState(false);
 
   const [confirmAlbumDelete, setConfirmAlbumDelete] = useState<Album | null>(null);
@@ -79,9 +88,10 @@ export default function App() {
   useEffect(() => {
     let mounted = true;
     async function init() {
-      const [prefLang, prefTheme, loadedAlbums, loadedTracks] = await Promise.all([
+      const [prefLang, prefTheme, prefEq, loadedAlbums, loadedTracks] = await Promise.all([
         loadLanguagePreference(),
         loadThemePreference(),
+        loadEqualizerPreference(),
         getAllAlbums(),
         getAllTracks(),
       ]);
@@ -89,6 +99,7 @@ export default function App() {
       if (!mounted) return;
       setLanguage(prefLang);
       setTheme(prefTheme);
+      setEqualizer(prefEq);
       applyThemeClass(prefTheme);
       setAlbums(loadedAlbums);
       setTracks(verifiedTracks);
@@ -119,7 +130,12 @@ export default function App() {
     await saveThemePreference(nextTheme);
   };
 
-  const player = useMusakPlayer(albums, tracks);
+  const handleEqualizerChange = useCallback(async (nextEq: EqualizerSettings) => {
+    setEqualizer(nextEq);
+    await saveEqualizerPreference(nextEq);
+  }, []);
+
+  const player = useMusakPlayer(albums, tracks, equalizer);
 
   useEffect(() => {
     if (!player.currentTrack && playerExpanded) {
@@ -522,6 +538,13 @@ export default function App() {
                 onBack={() => setSettingsSubView('main')}
                 onImportCompleted={refreshLibrary}
               />
+            ) : settingsSubView === 'equalizer' ? (
+              <EqualizerView
+                equalizer={equalizer}
+                t={t}
+                onChange={(next) => void handleEqualizerChange(next)}
+                onBack={() => setSettingsSubView('main')}
+              />
             ) : (
               <SettingsView
                 language={language}
@@ -529,10 +552,12 @@ export default function App() {
                 missingFilesCount={missingFilesCount}
                 verifyingIntegrity={verifyingIntegrity}
                 notificationsGranted={notificationsGranted}
+                equalizer={equalizer}
                 t={t}
                 onChangeLanguage={(lang) => void handleLanguageChange(lang)}
                 onChangeTheme={(mode) => void handleThemeChange(mode)}
                 onVerifyIntegrity={() => void handleVerifyIntegrity()}
+                onOpenEqualizer={() => setSettingsSubView('equalizer')}
                 onOpenImport={() => setSettingsSubView('import')}
                 onOpenExport={() => setSettingsSubView('export')}
                 onRequestNotifications={() => void handleRequestNotifications()}
@@ -649,6 +674,16 @@ export default function App() {
           setPlayerExpanded(false);
           setLyricsTrack(tr);
         }}
+        equalizerEnabled={equalizer.enabled}
+        onOpenEqualizer={() => setEqualizerModalOpen(true)}
+      />
+
+      <EqualizerModal
+        isOpen={equalizerModalOpen}
+        equalizer={equalizer}
+        t={t}
+        onChange={(next) => void handleEqualizerChange(next)}
+        onClose={() => setEqualizerModalOpen(false)}
       />
 
       <LyricsModal

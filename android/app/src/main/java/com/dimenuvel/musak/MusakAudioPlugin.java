@@ -17,6 +17,7 @@ import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.OpenableColumns;
@@ -28,6 +29,7 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.Player;
 import androidx.media3.session.MediaController;
+import androidx.media3.session.SessionCommand;
 import androidx.media3.session.SessionToken;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -1723,6 +1725,32 @@ public class MusakAudioPlugin extends Plugin {
                 return;
             }
             call.resolve(buildPlaybackSnapshot(mediaController));
+        });
+    }
+
+    @PluginMethod
+    public void setEqualizer(PluginCall call) {
+        boolean enabled = call.getBoolean("enabled", false);
+        JSArray bandsArr = call.getArray("bands");
+        double[] bands = new double[]{0.0, 0.0, 0.0, 0.0, 0.0};
+        if (bandsArr != null) {
+            for (int i = 0; i < Math.min(5, bandsArr.length()); i++) {
+                try {
+                    double v = bandsArr.getDouble(i);
+                    bands[i] = Math.max(-12.0, Math.min(12.0, v));
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        ensureMediaController(() -> {
+            if (mediaController != null) {
+                Bundle args = new Bundle();
+                args.putBoolean("enabled", enabled);
+                args.putDoubleArray("bands", bands);
+                SessionCommand cmd = new SessionCommand(MusakPlaybackService.ACTION_SET_EQ, Bundle.EMPTY);
+                mediaController.sendCustomCommand(cmd, args);
+            }
+            call.resolve();
         });
     }
 }

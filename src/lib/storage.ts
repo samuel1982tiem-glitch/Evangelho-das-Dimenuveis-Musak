@@ -1,6 +1,14 @@
 import { Preferences } from '@capacitor/preferences';
-import type { Album, Language, ThemeMode, Track } from '../types/musak';
+import type {
+  Album,
+  EqualizerPresetId,
+  EqualizerSettings,
+  Language,
+  ThemeMode,
+  Track,
+} from '../types/musak';
 import { detectDefaultLanguage } from '../i18n/translations';
+import { clampBandGain, DEFAULT_EQUALIZER_SETTINGS, EQUALIZER_PRESETS } from './equalizer';
 import { isAndroidNative, MusakNative } from './nativeBridge';
 
 const DB_NAME = 'musak_offline_v1';
@@ -11,6 +19,7 @@ const STORE_BLOBS = 'media_blobs';
 
 const KEY_LANGUAGE = 'musak_language';
 const KEY_THEME = 'musak_theme';
+const KEY_EQUALIZER = 'musak_equalizer';
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -86,6 +95,53 @@ export async function saveThemePreference(theme: ThemeMode): Promise<void> {
     // ignore
   }
   await Preferences.set({ key: KEY_THEME, value: theme });
+}
+
+const VALID_PRESETS = new Set<EqualizerPresetId>([
+  ...EQUALIZER_PRESETS.map((p) => p.id),
+  'custom',
+]);
+
+export async function loadEqualizerPreference(): Promise<EqualizerSettings> {
+  try {
+    const { value } = await Preferences.get({ key: KEY_EQUALIZER });
+    if (value) {
+      const parsed = JSON.parse(value) as Partial<EqualizerSettings>;
+      if (
+        typeof parsed.enabled === 'boolean' &&
+        Array.isArray(parsed.bands) &&
+        parsed.bands.length === 5
+      ) {
+        const bands: [number, number, number, number, number] = [
+          clampBandGain(Number(parsed.bands[0])),
+          clampBandGain(Number(parsed.bands[1])),
+          clampBandGain(Number(parsed.bands[2])),
+          clampBandGain(Number(parsed.bands[3])),
+          clampBandGain(Number(parsed.bands[4])),
+        ];
+        const preset: EqualizerPresetId =
+          parsed.preset && VALID_PRESETS.has(parsed.preset) ? parsed.preset : 'custom';
+        return {
+          enabled: parsed.enabled,
+          preset,
+          bands,
+        };
+      }
+    }
+  } catch {
+    // ignore malformed preference
+  }
+  return {
+    ...DEFAULT_EQUALIZER_SETTINGS,
+    bands: [...DEFAULT_EQUALIZER_SETTINGS.bands],
+  };
+}
+
+export async function saveEqualizerPreference(settings: EqualizerSettings): Promise<void> {
+  await Preferences.set({
+    key: KEY_EQUALIZER,
+    value: JSON.stringify(settings),
+  });
 }
 
 export async function getAllAlbums(): Promise<Album[]> {

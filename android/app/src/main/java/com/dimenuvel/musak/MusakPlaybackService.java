@@ -26,17 +26,22 @@ import java.util.Collections;
 public class MusakPlaybackService extends MediaSessionService {
     private static final String CHANNEL_ID = "musak_playback_channel";
     private static final String ACTION_STOP = "com.dimenuvel.musak.ACTION_STOP";
+    public static final String ACTION_SET_EQ = "com.dimenuvel.musak.ACTION_SET_EQ";
     private static final SessionCommand STOP_COMMAND = new SessionCommand(ACTION_STOP, Bundle.EMPTY);
+    private static final SessionCommand SET_EQ_COMMAND = new SessionCommand(ACTION_SET_EQ, Bundle.EMPTY);
+    private static final double[] UI_BAND_FREQS_HZ = new double[]{60.0, 230.0, 910.0, 3600.0, 14000.0};
 
     private ExoPlayer player;
     private MediaSession mediaSession;
+    private android.media.audiofx.Equalizer audioEqualizer;
+    private int currentEqSessionId = C.AUDIO_SESSION_ID_UNSET;
+    private boolean eqEnabled = false;
+    private final double[] eqBandsDb = new double[]{0.0, 0.0, 0.0, 0.0, 0.0};
 
     @SuppressLint("UnsafeOptInUsageError")
     @Override
     public void onCreate() {
         super.onCreate();
-
-        setShowNotificationForIdlePlayer(SHOW_NOTIFICATION_FOR_IDLE_PLAYER_NEVER);
 
         DefaultMediaNotificationProvider notificationProvider =
             new DefaultMediaNotificationProvider.Builder(this)
@@ -67,7 +72,13 @@ public class MusakPlaybackService extends MediaSessionService {
                     clearNotificationAndStopForeground();
                 }
             }
+
+            @Override
+            public void onAudioSessionIdChanged(int audioSessionId) {
+                attachOrUpdateEqualizer(audioSessionId);
+            }
         });
+        attachOrUpdateEqualizer(player.getAudioSessionId());
 
         Intent openAppIntent = new Intent(this, MainActivity.class);
         openAppIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -142,9 +153,68 @@ public class MusakPlaybackService extends MediaSessionService {
         }
     }
 
+    private double interpolateEqDb(double freqHz) {
+        if (freqHz <= UI_BAND_FREQS_HZ[0]) return eqBandsDb[0];
+        if (freqHz >= UI_BAND_FREQS_HZ[UI_BAND_FREQS_HZ.length - 1]) {
+            return eqBandsDb[eqBandsDb.length - 1];
+        }
+        double logF = Math.log10(freqHz);
+        for (int i = 0; i < UI_BAND_FREQS_HZ.length - 1; i++) {
+            double f0 = UI_BAND_FREQS_HZ[i];
+            double f1 = UI_BAND_FREQS_HZ[i + 1];
+            if (freqHz >= f0 && freqHz <= f1) {
+                double log0 = Math.log10(f0);
+                double log1 = Math.log10(f1);
+                double t = (logF - log0) / (log1 - log0);
+                return eqBandsDb[i] + t * (eqBandsDb[i + 1] - eqBandsDb[i]);
+            }
+        }
+        return 0.0;
+    }
+
+    private void attachOrUpdateEqualizer(int sessionId) {
+        if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId <= 0) {
+            return;
+        }
+        try {
+            if (audioEqualizer == null || currentEqSessionId != sessionId) {
+                if (audioEqualizer != null) {
+                    try {
+                        audioEqualizer.release();
+                    } catch (Exception ignored) {
+                    }
+                    audioEqualizer = null;
+                }
+                audioEqualizer = new android.media.audiofx.Equalizer(0, sessionId);
+                currentEqSessionId = sessionId;
+            }
+            short numBands = audioEqualizer.getNumberOfBands();
+            short[] range = audioEqualizer.getBandLevelRange();
+            short minMb = range != null && range.length >= 2 ? range[0] : (short) -1500;
+            short maxMb = range != null && range.length >= 2 ? range[1] : (short) 1500;
+
+            for (short b = 0; b < numBands; b++) {
+                double centerHz = Math.max(20.0, audioEqualizer.getCenterFreq(b) / 1000.0);
+                double gainDb = eqEnabled ? interpolateEqDb(centerHz) : 0.0;
+                short targetMb = (short) Math.max(minMb, Math.min(maxMb, Math.round(gainDb * 100.0)));
+                audioEqualizer.setBandLevel(b, targetMb);
+            }
+            audioEqualizer.setEnabled(eqEnabled);
+        } catch (Exception ignored) {
+        }
+    }
+
     @Override
     public void onDestroy() {
         clearNotificationAndStopForeground();
+        if (audioEqualizer != null) {
+            try {
+                audioEqualizer.release();
+            } catch (Exception ignored) {
+            }
+            audioEqualizer = null;
+            currentEqSessionId = C.AUDIO_SESSION_ID_UNSET;
+        }
         if (mediaSession != null) {
             mediaSession.release();
             mediaSession = null;
@@ -167,6 +237,7 @@ public class MusakPlaybackService extends MediaSessionService {
             MediaSession.ConnectionResult base = MediaSession.Callback.super.onConnect(session, controller);
             SessionCommands sessionCommands = base.availableSessionCommands.buildUpon()
                 .add(STOP_COMMAND)
+                .add(SET_EQ_COMMAND)
                 .build();
             return new MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(sessionCommands)
@@ -184,6 +255,17 @@ public class MusakPlaybackService extends MediaSessionService {
         ) {
             if (ACTION_STOP.equals(customCommand.customAction)) {
                 stopAndClearNotification();
+                return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
+            }
+            if (ACTION_SET_EQ.equals(customCommand.customAction)) {
+                eqEnabled = args.getBoolean("enabled", false);
+                double[] bands = args.getDoubleArray("bands");
+                if (bands != null) {
+                    for (int i = 0; i < Math.min(eqBandsDb.length, bands.length); i++) {
+                        eqBandsDb[i] = Math.max(-12.0, Math.min(12.0, bands[i]));
+                    }
+                }
+                attachOrUpdateEqualizer(player != null ? player.getAudioSessionId() : C.AUDIO_SESSION_ID_UNSET);
                 return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
             }
             return MediaSession.Callback.super.onCustomCommand(session, controller, customCommand, args);

@@ -8,6 +8,7 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  SlidersHorizontal,
   Square,
   Volume2,
   VolumeX,
@@ -131,6 +132,8 @@ interface FullPlayerModalProps {
   onToggleShuffle: () => void;
   onCycleRepeat: () => void;
   onOpenLyrics: (track: Track) => void;
+  equalizerEnabled: boolean;
+  onOpenEqualizer: () => void;
 }
 
 export function FullPlayerModal({
@@ -151,6 +154,8 @@ export function FullPlayerModal({
   onToggleShuffle,
   onCycleRepeat,
   onOpenLyrics,
+  equalizerEnabled,
+  onOpenEqualizer,
 }: FullPlayerModalProps) {
   if (!isOpen || !track) return null;
 
@@ -187,14 +192,29 @@ export function FullPlayerModal({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => onOpenLyrics(track)}
-            aria-label={t.viewLyrics}
-            className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center rounded-xl hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
-          >
-            <FileText size={20} />
-          </button>
+          <div className="flex items-center gap-1 -mr-2">
+            <button
+              type="button"
+              onClick={onOpenEqualizer}
+              aria-label={t.equalizerTitle}
+              title={t.equalizerTitle}
+              className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors ${
+                equalizerEnabled
+                  ? 'text-[#1D4ED8] dark:text-[#60A5FA] bg-[#1D4ED8]/10'
+                  : 'hover:bg-black/5 dark:hover:bg-white/5'
+              }`}
+            >
+              <SlidersHorizontal size={19} />
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenLyrics(track)}
+              aria-label={t.viewLyrics}
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+            >
+              <FileText size={20} />
+            </button>
+          </div>
         </div>
       </header>
 
