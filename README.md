@@ -1,19 +1,19 @@
 # MUSAK
 
-MUSAK is an offline Android music player and personal library manager dedicated to organizing, playing, and exporting the **DIMENUVEL** music library.
+MUSAK é um reprodutor de música offline para Android e gerenciador de biblioteca pessoal dedicado a organizar, reproduzir e exportar a discografia **DIMENUVEL**.
 
-## Core Design
+## Arquitetura Principal
 
-- **100% Offline**: No online streaming, no backend, no user accounts, no cloud dependencies, no ads, and no analytics.
-- **Empty on First Launch**: Starts with an empty library with zero preloaded tracks or sample albums.
-- **320 kbps CBR MP3 Conversion**: Imports MP3, M4A, and WAV files locally via Android's Storage Access Framework (`ACTION_OPEN_DOCUMENT`). Already-valid 320 kbps CBR MP3s are verified and copied without re-encoding; M4A, WAV, and other bitrates are decoded locally via Android `MediaExtractor` + `MediaCodec` and encoded to 320 kbps CBR MP3 using `de.sciss.jump3r.mp3.Lame` with ID3v2.3 metadata and cover art. Original source files remain untouched.
-- **Background Playback**: Powered by AndroidX Media3 (`ExoPlayer` + `MediaSessionService`) with lockscreen controls, notification playback controls, audio focus handling, and automatic pause on headphone disconnection.
-- **Bilingual & Dual Theme**: Complete English (`en`) and Portuguese (Brazil) (`pt-BR`) translations and Light/Dark modes, persisted locally.
-- **Organized Exports**: Exports single albums, selected songs, or the complete discography as ZIP archives structured under `MUSAK/DIMENUVEL/<Album>/` with `Cover.jpg`, `01 - Song.mp3`, and UTF-8 `Lyrics/` text files.
+- **100% Offline**: Sem streaming online, sem backend, sem contas de usuário, sem dependências em nuvem, sem anúncios e sem rastreamento ou telemetria.
+- **Biblioteca Vazia na Inicialização**: Inicia sem faixas pré-carregadas ou álbuns de demonstração.
+- **Conversão MP3 CBR 320 kbps**: Importa arquivos MP3, M4A e WAV localmente pelo Storage Access Framework do Android (`ACTION_OPEN_DOCUMENT`). Arquivos MP3 que já estão em 320 kbps CBR válidos são verificados e copiados sem recodificação; M4A, WAV e outras taxas de bits são decodificados localmente via `MediaExtractor` + `MediaCodec` do Android e codificados em MP3 CBR 320 kbps usando `de.sciss.jump3r.mp3.Lame` com metadados ID3v2.3 e capa embutida. Os arquivos originais permanecem intactos.
+- **Reprodução em Segundo Plano e Barra de Notificações**: Baseada no AndroidX Media3 (`ExoPlayer` + `MediaSessionService`) com controles na barra de notificações e na tela de bloqueio, gerenciamento de foco de áudio, pausa automática ao desconectar fones de ouvido e solicitação da permissão `POST_NOTIFICATIONS` no Android 13+.
+- **Bilíngue e Tema Claro/Escuro**: Tradução completa para Português (Brasil) (`pt-BR`, idioma padrão na primeira abertura) e Inglês (`en`), além de modos Claro e Escuro persistidos localmente.
+- **Exportação Organizada**: Exporta álbuns individuais, músicas selecionadas ou toda a discografia em arquivos ZIP estruturados em `MUSAK/DIMENUVEL/<Álbum>/` contendo `Cover.jpg`, `01 - Música.mp3` e arquivos de texto UTF-8 em `Lyrics/`.
 
-## Verified Dependency Matrix
+## Matriz de Dependências Verificada
 
-| Component | Version |
+| Componente | Versão |
 |---|---|
 | Node.js | 22.x |
 | npm | 10.9.x |
@@ -24,7 +24,7 @@ MUSAK is an offline Android music player and personal library manager dedicated 
 | Capacitor Filesystem | 7.1.0 |
 | Capacitor Share / Preferences | 7.0.1 |
 | JSZip | 3.10.2 |
-| `@breezystack/lamejs` (Web fallback) | 1.2.7 |
+| `@breezystack/lamejs` (fallback Web) | 1.2.7 |
 | Java JDK | 21 (Temurin) |
 | Gradle Wrapper | 8.11.1 |
 | Android Gradle Plugin | 8.7.2 |
@@ -33,9 +33,9 @@ MUSAK is an offline Android music player and personal library manager dedicated 
 | AndroidX Media3 (`exoplayer`, `session`, `common`) | 1.6.1 |
 | Jump3r (`io.github.raphimc:jump3r`) | 1.0.6 |
 
-## Build Instructions
+## Instruções de Compilação (Build)
 
-### 1. Web Static Build & Capacitor Sync
+### 1. Build Estático Web e Sincronização Capacitor
 
 ```bash
 npm ci
@@ -44,7 +44,7 @@ npm run build
 npx cap sync android
 ```
 
-### 2. Android Release APK (Local with JDK 21 + Android SDK 35)
+### 2. APK Release Android (Local com JDK 21 + Android SDK 35)
 
 ```bash
 cd android
@@ -52,11 +52,15 @@ chmod +x gradlew
 ./gradlew assembleRelease --no-daemon
 ```
 
-The APK will be generated at:
+O APK será gerado em:
 `android/app/build/outputs/apk/release/app-release.apk`
 
-Optionally provide custom release signing environment variables (`MUSAK_KEYSTORE_PATH`, `MUSAK_KEYSTORE_PASSWORD`, `MUSAK_KEY_ALIAS`, `MUSAK_KEY_PASSWORD`); otherwise `build.gradle` signs with the debug keystore so the generated APK remains directly installable for testing.
+Opcionalmente, defina as variáveis de ambiente de assinatura de release (`MUSAK_KEYSTORE_PATH`, `MUSAK_KEYSTORE_PASSWORD`, `MUSAK_KEY_ALIAS`, `MUSAK_KEY_PASSWORD`); caso contrário, o `build.gradle` assina com a keystore de debug para que o APK gerado possa ser instalado diretamente para testes.
 
-### 3. GitHub Actions Automated APK Build
+### 3. Build Automatizado de APK via GitHub Actions
 
-Push to `main`/`master` or trigger **Build MUSAK Android APK** manually in GitHub Actions to run `npm ci`, TypeScript verification, Vite static export, `npx cap sync android`, and `./gradlew assembleRelease`, then download `musak-release-apk` from the workflow artifacts.
+Envie commits para `main`/`master` ou execute o workflow **Build MUSAK Android APK** manualmente no GitHub Actions para rodar `npm ci`, verificação TypeScript, exportação estática do Vite, `npx cap sync android` e `./gradlew assembleRelease`, fazendo depois o download do artefato `musak-release-apk`.
+
+## Licença
+
+Este projeto está licenciado sob a licença MIT — consulte o arquivo [LICENSE](LICENSE) para mais detalhes.
