@@ -4,6 +4,7 @@ export interface TranslationDictionary {
   appName: string;
   artistLabel: string;
   navLibrary: string;
+  navImport: string;
   navExport: string;
   navSettings: string;
   createAlbum: string;
@@ -76,6 +77,7 @@ export interface TranslationDictionary {
   noTrackPlaying: string;
   play: string;
   pause: string;
+  stop: string;
   previous: string;
   next: string;
   shuffle: string;
@@ -100,6 +102,16 @@ export interface TranslationDictionary {
   exportNothingAvailable: string;
   exportNoSelection: string;
   exportStructurePreview: string;
+  importTitle: string;
+  importSubtitle: string;
+  chooseZipFile: string;
+  importingProgress: string;
+  importingTrackCounter: (current: number, total: number) => string;
+  importComplete: (albumsAdded: number, tracksAdded: number, skippedDuplicates: number) => string;
+  importNoTracksFound: string;
+  importInvalidZipError: string;
+  importStructureHint: string;
+  importFailed: string;
   settingsTitle: string;
   languageLabel: string;
   languageEnglish: string;
@@ -125,6 +137,7 @@ const en: TranslationDictionary = {
   appName: 'MUSAK',
   artistLabel: 'DIMENUVEL',
   navLibrary: 'Library',
+  navImport: 'Import',
   navExport: 'Export',
   navSettings: 'Settings',
   createAlbum: 'CREATE ALBUM',
@@ -205,6 +218,7 @@ const en: TranslationDictionary = {
   noTrackPlaying: 'No track selected',
   play: 'Play',
   pause: 'Pause',
+  stop: 'Stop',
   previous: 'Previous track',
   next: 'Next track',
   shuffle: 'Shuffle',
@@ -229,6 +243,26 @@ const en: TranslationDictionary = {
   exportNothingAvailable: 'Add at least one album and track before exporting.',
   exportNoSelection: 'Select at least one song to export.',
   exportStructurePreview: 'Output layout: MUSAK/DIMENUVEL/<Album>/01 - Song.mp3 + Cover.jpg + Lyrics/',
+  importTitle: 'Import Library (ZIP)',
+  importSubtitle: 'Restore an exported MUSAK ZIP archive or import zipped album folders with artwork, UTF-8 lyrics, and audio tracks completely offline.',
+  chooseZipFile: 'Select ZIP Archive',
+  importingProgress: 'Importing ZIP archive…',
+  importingTrackCounter: (current, total) => `${current} of ${total}`,
+  importComplete: (albumsAdded, tracksAdded, skippedDuplicates) => {
+    if (tracksAdded === 0 && skippedDuplicates > 0) {
+      return skippedDuplicates === 1
+        ? 'The track in this archive is already in your library.'
+        : `All ${skippedDuplicates} tracks in this archive are already in your library.`;
+    }
+    const albLabel = albumsAdded === 1 ? '1 album' : `${albumsAdded} albums`;
+    const trkLabel = tracksAdded === 1 ? '1 track' : `${tracksAdded} tracks`;
+    const skipPart = skippedDuplicates > 0 ? ` (${skippedDuplicates} already present skipped)` : '';
+    return `Import complete: ${albLabel} and ${trkLabel} added${skipPart}.`;
+  },
+  importNoTracksFound: 'No supported audio tracks (MP3, M4A, WAV) were found in this ZIP archive.',
+  importInvalidZipError: 'Please select a valid .zip archive.',
+  importStructureHint: 'Supports MUSAK ZIP exports or folders with Cover.jpg, Lyrics/*.txt, and MP3/M4A/WAV files. Valid 320 kbps MP3s are kept without re-encoding.',
+  importFailed: 'ZIP import failed.',
   settingsTitle: 'Settings',
   languageLabel: 'Interface language',
   languageEnglish: 'English',
@@ -255,6 +289,7 @@ const ptBR: TranslationDictionary = {
   appName: 'MUSAK',
   artistLabel: 'DIMENUVEL',
   navLibrary: 'Biblioteca',
+  navImport: 'Importar',
   navExport: 'Exportar',
   navSettings: 'Ajustes',
   createAlbum: 'CRIAR ÁLBUM',
@@ -335,6 +370,7 @@ const ptBR: TranslationDictionary = {
   noTrackPlaying: 'Nenhuma faixa selecionada',
   play: 'Reproduzir',
   pause: 'Pausar',
+  stop: 'Parar',
   previous: 'Faixa anterior',
   next: 'Próxima faixa',
   shuffle: 'Aleatório',
@@ -359,6 +395,26 @@ const ptBR: TranslationDictionary = {
   exportNothingAvailable: 'Adicione ao menos um álbum e uma faixa antes de exportar.',
   exportNoSelection: 'Selecione ao menos uma música para exportar.',
   exportStructurePreview: 'Estrutura: MUSAK/DIMENUVEL/<Álbum>/01 - Música.mp3 + Cover.jpg + Lyrics/',
+  importTitle: 'Importar Biblioteca (ZIP)',
+  importSubtitle: 'Restaure um arquivo ZIP exportado do MUSAK ou importe pastas compactadas com capas, letras em UTF-8 e faixas de áudio totalmente offline.',
+  chooseZipFile: 'Selecionar Arquivo ZIP',
+  importingProgress: 'Importando arquivo ZIP…',
+  importingTrackCounter: (current, total) => `${current} de ${total}`,
+  importComplete: (albumsAdded, tracksAdded, skippedDuplicates) => {
+    if (tracksAdded === 0 && skippedDuplicates > 0) {
+      return skippedDuplicates === 1
+        ? 'A faixa deste arquivo já está na sua biblioteca.'
+        : `Todas as ${skippedDuplicates} faixas deste arquivo já estão na sua biblioteca.`;
+    }
+    const albLabel = albumsAdded === 1 ? '1 álbum' : `${albumsAdded} álbuns`;
+    const trkLabel = tracksAdded === 1 ? '1 faixa' : `${tracksAdded} faixas`;
+    const skipPart = skippedDuplicates > 0 ? ` (${skippedDuplicates} já existentes ignoradas)` : '';
+    return `Importação concluída: ${albLabel} e ${trkLabel} adicionados${skipPart}.`;
+  },
+  importNoTracksFound: 'Nenhuma faixa de áudio compatível (MP3, M4A, WAV) foi encontrada neste arquivo ZIP.',
+  importInvalidZipError: 'Selecione um arquivo .zip válido.',
+  importStructureHint: 'Suporta exportações ZIP do MUSAK ou pastas com Cover.jpg, Lyrics/*.txt e arquivos MP3/M4A/WAV. MP3s em 320 kbps são mantidos sem recodificação.',
+  importFailed: 'Falha na importação do ZIP.',
   settingsTitle: 'Ajustes',
   languageLabel: 'Idioma da interface',
   languageEnglish: 'English',

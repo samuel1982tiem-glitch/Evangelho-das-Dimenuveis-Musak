@@ -31,6 +31,7 @@ import { AlbumDetailView } from './components/AlbumDetailView';
 import { LyricsModal } from './components/LyricsModal';
 import { FullPlayerModal, MiniPlayerBar } from './components/NowPlayingView';
 import { ExportView } from './components/ExportView';
+import { ImportView } from './components/ImportView';
 import { SettingsView } from './components/SettingsView';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { isAndroidNative, MusakNative } from './lib/nativeBridge';
@@ -47,7 +48,7 @@ export default function App() {
   const [albums, setAlbums] = useState<Album[]>([]);
   const [tracks, setTracks] = useState<Track[]>([]);
   const [activeTab, setActiveTab] = useState<ActiveTab>('library');
-  const [settingsSubView, setSettingsSubView] = useState<'main' | 'export'>('main');
+  const [settingsSubView, setSettingsSubView] = useState<'main' | 'export' | 'import'>('main');
   const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
 
   // Modals
@@ -119,6 +120,12 @@ export default function App() {
   };
 
   const player = useMusakPlayer(albums, tracks);
+
+  useEffect(() => {
+    if (!player.currentTrack && playerExpanded) {
+      setPlayerExpanded(false);
+    }
+  }, [player.currentTrack, playerExpanded]);
 
   const selectedAlbum = useMemo(
     () => albums.find((a) => a.id === selectedAlbumId) ?? null,
@@ -228,6 +235,16 @@ export default function App() {
       setVerifyingIntegrity(false);
     }
   };
+
+  const refreshLibrary = useCallback(async () => {
+    const [loadedAlbums, loadedTracks] = await Promise.all([
+      getAllAlbums(),
+      getAllTracks(),
+    ]);
+    const verifiedTracks = await verifyTracksIntegrity(loadedTracks);
+    setAlbums(loadedAlbums);
+    setTracks(verifiedTracks);
+  }, []);
 
   const handleRequestNotifications = async () => {
     if (!isAndroidNative()) return;
@@ -497,6 +514,14 @@ export default function App() {
                 t={t}
                 onBack={() => setSettingsSubView('main')}
               />
+            ) : settingsSubView === 'import' ? (
+              <ImportView
+                albums={albums}
+                tracks={tracks}
+                t={t}
+                onBack={() => setSettingsSubView('main')}
+                onImportCompleted={refreshLibrary}
+              />
             ) : (
               <SettingsView
                 language={language}
@@ -508,6 +533,7 @@ export default function App() {
                 onChangeLanguage={(lang) => void handleLanguageChange(lang)}
                 onChangeTheme={(mode) => void handleThemeChange(mode)}
                 onVerifyIntegrity={() => void handleVerifyIntegrity()}
+                onOpenImport={() => setSettingsSubView('import')}
                 onOpenExport={() => setSettingsSubView('export')}
                 onRequestNotifications={() => void handleRequestNotifications()}
               />
@@ -536,6 +562,7 @@ export default function App() {
           state={player.state}
           t={t}
           onTogglePlay={() => void player.togglePlayPause()}
+          onStop={() => void player.stop()}
           onNext={() => void player.next()}
           onOpenExpanded={() => setPlayerExpanded(true)}
         />
@@ -611,6 +638,7 @@ export default function App() {
         t={t}
         onClose={() => setPlayerExpanded(false)}
         onTogglePlay={() => void player.togglePlayPause()}
+        onStop={() => void player.stop()}
         onPrevious={() => void player.previous()}
         onNext={() => void player.next()}
         onSeek={(sec) => void player.seekTo(sec)}

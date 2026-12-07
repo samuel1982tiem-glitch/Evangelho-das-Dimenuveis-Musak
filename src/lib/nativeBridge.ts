@@ -1,12 +1,32 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { PluginListenerHandle } from '@capacitor/core';
-import type { ConversionStage, RepeatMode } from '../types/musak';
+import type { Album, ConversionStage, RepeatMode, Track } from '../types/musak';
 
 export interface NativePickedAudio {
   uri: string;
   name: string;
   size: number;
   mimeType: string;
+}
+
+export interface NativePickedZip {
+  uri: string;
+  name: string;
+  size: number;
+  mimeType: string;
+}
+
+export interface NativeZipImportProgress {
+  jobId: string;
+  percent: number;
+  current: number;
+  total: number;
+  fileName: string;
+}
+
+export interface NativeZipImportResult {
+  albums: Album[];
+  tracks: Track[];
 }
 
 export interface NativeConversionResult {
@@ -80,6 +100,7 @@ export interface MusakNativePlugin {
   }): Promise<void>;
   play(): Promise<void>;
   pause(): Promise<void>;
+  stop(): Promise<void>;
   seekTo(options: { positionSec: number }): Promise<void>;
   next(): Promise<void>;
   previous(): Promise<void>;
@@ -87,6 +108,9 @@ export interface MusakNativePlugin {
   setShuffle(options: { shuffle: boolean }): Promise<void>;
   setRepeatMode(options: { repeatMode: RepeatMode }): Promise<void>;
   getPlaybackState(): Promise<NativePlaybackState>;
+  pickZipFile(): Promise<NativePickedZip>;
+  importLibraryZip(options: { jobId: string; sourceUri: string }): Promise<NativeZipImportResult>;
+  cancelZipImport(options: { jobId: string }): Promise<void>;
   addListener(
     eventName: 'conversionProgress',
     listenerFunc: (data: { jobId: string; stage: ConversionStage; percent: number }) => void
@@ -94,6 +118,10 @@ export interface MusakNativePlugin {
   addListener(
     eventName: 'playbackStateChanged',
     listenerFunc: (state: NativePlaybackState) => void
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'zipImportProgress',
+    listenerFunc: (data: NativeZipImportProgress) => void
   ): Promise<PluginListenerHandle>;
 }
 

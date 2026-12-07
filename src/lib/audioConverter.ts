@@ -186,13 +186,16 @@ export async function convertAndStoreAudio(
   onProgress({ stage: 'inspecting', percent: 12 });
   let mp3Bytes: Uint8Array;
   let reencoded = true;
+  let alreadyCleanAudio = false;
 
   if (source.format === 'mp3') {
     const inspection = inspectMp3Stream(rawBytes);
     if (inspection.isValidMp3 && inspection.isCbr320) {
-      // Already valid CBR 320 kbps MP3 — preserve without quality loss
-      mp3Bytes = rawBytes;
+      // Already valid CBR 320 kbps MP3 — preserve exact audio frames without re-encoding
+      mp3Bytes = rawBytes.subarray(inspection.audioStartOffset, inspection.audioEndOffset);
       reencoded = false;
+      alreadyCleanAudio = true;
+      onProgress({ stage: 'tagging', percent: 75 });
     } else {
       mp3Bytes = await decodeAndEncode320(rawBuffer, onProgress, abortSignal);
     }
@@ -203,16 +206,20 @@ export async function convertAndStoreAudio(
   throwIfAborted(abortSignal);
   onProgress({ stage: 'tagging', percent: 86 });
   const coverBytes = artworkId ? await readArtworkBytes(artworkId) : null;
-  const taggedMp3 = attachId3v23ToMp3(mp3Bytes, {
-    title,
-    artist: 'DIMENUVEL',
-    album: albumTitle,
-    trackNumber,
-    year,
-    genre,
-    coverArtBytes: coverBytes ?? undefined,
-    coverMime: coverBytes ? 'image/jpeg' : undefined,
-  });
+  const taggedMp3 = attachId3v23ToMp3(
+    mp3Bytes,
+    {
+      title,
+      artist: 'DIMENUVEL',
+      album: albumTitle,
+      trackNumber,
+      year,
+      genre,
+      coverArtBytes: coverBytes ?? undefined,
+      coverMime: coverBytes ? 'image/jpeg' : undefined,
+    },
+    alreadyCleanAudio
+  );
 
   throwIfAborted(abortSignal);
   onProgress({ stage: 'verifying', percent: 93 });

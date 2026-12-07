@@ -5,6 +5,12 @@ import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Rect;
 import android.media.AudioFormat;
 import android.media.MediaCodec;
 import android.media.MediaExtractor;
@@ -42,13 +48,24 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Enumeration;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 @CapacitorPlugin(
     name = "MusakAudio",
@@ -276,21 +293,6 @@ public class MusakAudioPlugin extends Plugin {
                     }
                 }
 
-                checkCancelled(jobId);
-                emitProgress(jobId, "inspecting", 16);
-                Mp3Tools.Inspection srcCheck = Mp3Tools.inspectMp3File(srcCopy);
-                boolean reencoded;
-
-                if (srcCheck.isValidMp3 && srcCheck.isCbr320) {
-                    reencoded = false;
-                    copyFile(srcCopy, rawMp3);
-                } else {
-                    reencoded = true;
-                    decodeAndEncode320(jobId, srcCopy, rawMp3);
-                }
-
-                checkCancelled(jobId);
-                emitProgress(jobId, "tagging", 88);
                 byte[] coverBytes = null;
                 if (artworkId != null && !artworkId.isEmpty()) {
                     File artFile = new File(getArtworkDir(), artworkId + ".jpg");
@@ -299,17 +301,45 @@ public class MusakAudioPlugin extends Plugin {
                     }
                 }
 
-                Mp3Tools.writeId3v23ToFile(
-                    rawMp3,
-                    taggedMp3,
-                    title,
-                    "DIMENUVEL",
-                    albumTitle,
-                    trackNumber,
-                    year,
-                    genre,
-                    coverBytes
-                );
+                checkCancelled(jobId);
+                emitProgress(jobId, "inspecting", 16);
+                Mp3Tools.Inspection srcCheck = Mp3Tools.inspectMp3File(srcCopy);
+                boolean reencoded;
+
+                if (srcCheck.isValidMp3 && srcCheck.isCbr320) {
+                    reencoded = false;
+                    checkCancelled(jobId);
+                    emitProgress(jobId, "tagging", 75);
+                    Mp3Tools.writeId3v23SliceToFile(
+                        srcCopy,
+                        taggedMp3,
+                        srcCheck.audioStartOffset,
+                        srcCheck.audioEndOffset,
+                        title,
+                        "DIMENUVEL",
+                        albumTitle,
+                        trackNumber,
+                        year,
+                        genre,
+                        coverBytes
+                    );
+                } else {
+                    reencoded = true;
+                    decodeAndEncode320(jobId, srcCopy, rawMp3);
+                    checkCancelled(jobId);
+                    emitProgress(jobId, "tagging", 88);
+                    Mp3Tools.writeId3v23ToFile(
+                        rawMp3,
+                        taggedMp3,
+                        title,
+                        "DIMENUVEL",
+                        albumTitle,
+                        trackNumber,
+                        year,
+                        genre,
+                        coverBytes
+                    );
+                }
 
                 checkCancelled(jobId);
                 emitProgress(jobId, "verifying", 94);
@@ -669,6 +699,849 @@ public class MusakAudioPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void pickZipFile(PluginCall call) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+            "application/zip", "application/x-zip-compressed", "application/octet-stream"
+        });
+        startActivityForResult(call, intent, "handleZipPickResult");
+    }
+
+    @ActivityCallback
+    private void handleZipPickResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            call.reject("Selection cancelled");
+            return;
+        }
+        Uri uri = result.getData().getData();
+        String name = "archive.zip";
+        long size = 0;
+        try (Cursor cursor = getContext().getContentResolver().query(uri, null, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (nameIdx >= 0) name = cursor.getString(nameIdx);
+                int sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE);
+                if (sizeIdx >= 0) size = cursor.getLong(sizeIdx);
+            }
+        } catch (Exception ignored) {
+        }
+        String mime = getContext().getContentResolver().getType(uri);
+        JSObject ret = new JSObject();
+        ret.put("uri", uri.toString());
+        ret.put("name", name != null ? name : "archive.zip");
+        ret.put("size", size);
+        ret.put("mimeType", mime != null ? mime : "");
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void cancelZipImport(PluginCall call) {
+        String jobId = call.getString("jobId", "");
+        if (!jobId.isEmpty()) {
+            cancelledJobs.add(jobId);
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void importLibraryZip(PluginCall call) {
+        String jobId = call.getString("jobId", "");
+        String sourceUriStr = call.getString("sourceUri", "");
+        if (jobId.isEmpty() || sourceUriStr.isEmpty()) {
+            call.reject("Invalid ZIP import arguments");
+            return;
+        }
+
+        workerExecutor.execute(() -> {
+            File zipTmp = new File(getTempDir(), "import_" + jobId + ".zip");
+            List<File> createdFiles = new ArrayList<>();
+            ZipFile zipFile = null;
+
+            try {
+                emitZipProgress(jobId, 2, 0, 0, "");
+                Uri sourceUri = Uri.parse(sourceUriStr);
+                try (InputStream is = getContext().getContentResolver().openInputStream(sourceUri);
+                     FileOutputStream fos = new FileOutputStream(zipTmp)) {
+                    if (is == null) throw new IOException("Cannot read selected ZIP file");
+                    byte[] buf = new byte[32768];
+                    int n;
+                    while ((n = is.read(buf)) != -1) {
+                        checkCancelled(jobId);
+                        fos.write(buf, 0, n);
+                    }
+                }
+
+                zipFile = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+                    ? new ZipFile(zipTmp, StandardCharsets.UTF_8)
+                    : new ZipFile(zipTmp);
+
+                Map<String, ZipEntry> exactEntries = new LinkedHashMap<>();
+                Map<String, ZipEntry> lowerEntries = new HashMap<>();
+                ZipEntry manifestEntry = null;
+                String manifestDir = "";
+
+                Enumeration<? extends ZipEntry> entries = zipFile.entries();
+                while (entries.hasMoreElements()) {
+                    checkCancelled(jobId);
+                    ZipEntry entry = entries.nextElement();
+                    if (entry.isDirectory()) continue;
+                    String norm = normalizeZipPath(entry.getName());
+                    if (norm.isEmpty() || isIgnoredZipPath(norm)) continue;
+
+                    exactEntries.put(norm, entry);
+                    String lower = norm.toLowerCase(Locale.ROOT);
+                    lowerEntries.put(lower, entry);
+
+                    if ("musak-library.json".equals(lower) || lower.endsWith("/musak-library.json")) {
+                        manifestEntry = entry;
+                        int slash = norm.lastIndexOf('/');
+                        manifestDir = slash >= 0 ? norm.substring(0, slash + 1) : "";
+                    }
+                }
+
+                List<JSObject> importedAlbums = new ArrayList<>();
+                List<JSObject> importedTracks = new ArrayList<>();
+
+                if (manifestEntry != null) {
+                    importUsingManifest(
+                        jobId,
+                        zipFile,
+                        manifestEntry,
+                        manifestDir,
+                        exactEntries,
+                        lowerEntries,
+                        createdFiles,
+                        importedAlbums,
+                        importedTracks
+                    );
+                } else {
+                    importUsingFolderScan(
+                        jobId,
+                        zipFile,
+                        exactEntries,
+                        lowerEntries,
+                        createdFiles,
+                        importedAlbums,
+                        importedTracks
+                    );
+                }
+
+                if (importedTracks.isEmpty()) {
+                    throw new IOException("NO_IMPORTABLE_TRACKS");
+                }
+
+                emitZipProgress(jobId, 100, importedTracks.size(), importedTracks.size(), "");
+
+                JSArray albumsArr = new JSArray();
+                for (JSObject a : importedAlbums) albumsArr.put(a);
+                JSArray tracksArr = new JSArray();
+                for (JSObject tr : importedTracks) tracksArr.put(tr);
+
+                JSObject res = new JSObject();
+                res.put("albums", albumsArr);
+                res.put("tracks", tracksArr);
+                call.resolve(res);
+            } catch (Exception ex) {
+                for (File f : createdFiles) {
+                    if (f.exists()) f.delete();
+                }
+                call.reject(ex.getMessage() != null ? ex.getMessage() : "ZIP import failed");
+            } finally {
+                cancelledJobs.remove(jobId);
+                if (zipFile != null) {
+                    try { zipFile.close(); } catch (Exception ignored) {}
+                }
+                if (zipTmp.exists()) zipTmp.delete();
+            }
+        });
+    }
+
+    private void importUsingManifest(
+        String jobId,
+        ZipFile zipFile,
+        ZipEntry manifestEntry,
+        String manifestDir,
+        Map<String, ZipEntry> exactEntries,
+        Map<String, ZipEntry> lowerEntries,
+        List<File> createdFiles,
+        List<JSObject> outAlbums,
+        List<JSObject> outTracks
+    ) throws Exception {
+        String jsonStr = new String(readZipEntryBytes(zipFile, manifestEntry), StandardCharsets.UTF_8);
+        if (jsonStr.startsWith("\uFEFF")) jsonStr = jsonStr.substring(1);
+        org.json.JSONObject manifest = new org.json.JSONObject(jsonStr);
+        org.json.JSONArray rawAlbums = manifest.optJSONArray("albums");
+        org.json.JSONArray rawTracks = manifest.optJSONArray("tracks");
+        if (rawAlbums == null || rawTracks == null) {
+            throw new IOException("Invalid musak-library.json");
+        }
+
+        Map<String, String> albumIdMap = new HashMap<>();
+        Map<String, String> albumTitleMap = new HashMap<>();
+        Map<String, String> albumYearMap = new HashMap<>();
+        Map<String, String> albumGenreMap = new HashMap<>();
+        Map<String, String> albumArtworkIdMap = new HashMap<>();
+        Map<String, byte[]> albumCoverBytesMap = new HashMap<>();
+        long now = System.currentTimeMillis();
+
+        for (int i = 0; i < rawAlbums.length(); i++) {
+            checkCancelled(jobId);
+            org.json.JSONObject srcAlb = rawAlbums.getJSONObject(i);
+            String oldId = srcAlb.optString("id", "alb_" + i);
+            String newId = "alb_" + UUID.randomUUID().toString();
+            String title = srcAlb.optString("title", "Album").trim();
+            if (title.isEmpty()) title = "Album";
+            String releaseYear = srcAlb.optString("releaseYear", "").trim();
+            String genre = srcAlb.optString("genre", "").trim();
+            String description = srcAlb.optString("description", "").trim();
+            String coverPath = srcAlb.optString("coverPath", "").trim();
+
+            String artworkId = "";
+            if (!coverPath.isEmpty()) {
+                ZipEntry coverEntry = findZipEntry(manifestDir + coverPath, exactEntries, lowerEntries);
+                if (coverEntry == null) coverEntry = findZipEntry(coverPath, exactEntries, lowerEntries);
+                if (coverEntry != null) {
+                    byte[] rawArt = readZipEntryBytes(zipFile, coverEntry);
+                    byte[] normJpeg = normalizeImageToJpeg(rawArt);
+                    if (normJpeg != null && normJpeg.length > 0) {
+                        artworkId = "art_" + UUID.randomUUID().toString();
+                        File artFile = new File(getArtworkDir(), artworkId + ".jpg");
+                        try (FileOutputStream fos = new FileOutputStream(artFile)) {
+                            fos.write(normJpeg);
+                        }
+                        createdFiles.add(artFile);
+                        albumCoverBytesMap.put(newId, normJpeg);
+                    }
+                }
+            }
+
+            albumIdMap.put(oldId, newId);
+            albumTitleMap.put(newId, title);
+            albumYearMap.put(newId, releaseYear);
+            albumGenreMap.put(newId, genre);
+            if (!artworkId.isEmpty()) albumArtworkIdMap.put(newId, artworkId);
+
+            JSObject albObj = new JSObject();
+            albObj.put("id", newId);
+            albObj.put("title", title);
+            if (!releaseYear.isEmpty()) albObj.put("releaseYear", releaseYear);
+            if (!genre.isEmpty()) albObj.put("genre", genre);
+            if (!artworkId.isEmpty()) albObj.put("artworkId", artworkId);
+            if (!description.isEmpty()) albObj.put("description", description);
+            albObj.put("createdAt", now + i);
+            albObj.put("updatedAt", now + i);
+            outAlbums.add(albObj);
+        }
+
+        // Collect valid track entries
+        List<org.json.JSONObject> validManifestTracks = new ArrayList<>();
+        List<ZipEntry> trackZipEntries = new ArrayList<>();
+        for (int i = 0; i < rawTracks.length(); i++) {
+            org.json.JSONObject tr = rawTracks.getJSONObject(i);
+            String audioPath = tr.optString("audioPath", "").trim();
+            if (audioPath.isEmpty()) continue;
+            ZipEntry audioEntry = findZipEntry(manifestDir + audioPath, exactEntries, lowerEntries);
+            if (audioEntry == null) audioEntry = findZipEntry(audioPath, exactEntries, lowerEntries);
+            if (audioEntry != null) {
+                validManifestTracks.add(tr);
+                trackZipEntries.add(audioEntry);
+            }
+        }
+
+        int total = validManifestTracks.size();
+        for (int i = 0; i < total; i++) {
+            checkCancelled(jobId);
+            org.json.JSONObject srcTr = validManifestTracks.get(i);
+            ZipEntry audioEntry = trackZipEntries.get(i);
+
+            String newTrackId = "trk_" + UUID.randomUUID().toString();
+            String oldAlbId = srcTr.optString("albumId", "");
+            String newAlbId = albumIdMap.get(oldAlbId);
+            if (newAlbId == null) continue;
+
+            String albTitle = albumTitleMap.get(newAlbId);
+            String title = srcTr.optString("title", "").trim();
+            if (title.isEmpty()) title = stripAudioExtension(getBaseName(audioEntry.getName()));
+            int trackNumber = Math.max(1, srcTr.optInt("trackNumber", i + 1));
+            String description = srcTr.optString("description", "").trim();
+            String lyrics = srcTr.optString("lyrics", "").trim();
+            if (lyrics.isEmpty()) {
+                String lyricsPath = srcTr.optString("lyricsPath", "").trim();
+                if (!lyricsPath.isEmpty()) {
+                    ZipEntry lyrEntry = findZipEntry(manifestDir + lyricsPath, exactEntries, lowerEntries);
+                    if (lyrEntry == null) lyrEntry = findZipEntry(lyricsPath, exactEntries, lowerEntries);
+                    if (lyrEntry != null) {
+                        lyrics = parseLyricsTxt(new String(readZipEntryBytes(zipFile, lyrEntry), StandardCharsets.UTF_8), title, albTitle);
+                    }
+                }
+            }
+
+            int pct = 5 + (int) Math.round((i * 93.0) / Math.max(1, total));
+            emitZipProgress(jobId, pct, i + 1, total, getBaseName(audioEntry.getName()));
+
+            JSObject trObj = processZipAudioEntry(
+                jobId,
+                zipFile,
+                audioEntry,
+                newTrackId,
+                newAlbId,
+                title,
+                albTitle != null ? albTitle : "Album",
+                trackNumber,
+                albumYearMap.get(newAlbId),
+                albumGenreMap.get(newAlbId),
+                albumArtworkIdMap.get(newAlbId),
+                albumCoverBytesMap.get(newAlbId),
+                lyrics,
+                description,
+                now + i,
+                createdFiles
+            );
+            outTracks.add(trObj);
+        }
+    }
+
+    private void importUsingFolderScan(
+        String jobId,
+        ZipFile zipFile,
+        Map<String, ZipEntry> exactEntries,
+        Map<String, ZipEntry> lowerEntries,
+        List<File> createdFiles,
+        List<JSObject> outAlbums,
+        List<JSObject> outTracks
+    ) throws Exception {
+        List<ZipEntry> audioEntries = new ArrayList<>();
+        for (Map.Entry<String, ZipEntry> e : exactEntries.entrySet()) {
+            String path = e.getKey();
+            String lower = path.toLowerCase(Locale.ROOT);
+            if (lower.contains("/lyrics/") || lower.startsWith("lyrics/")) continue;
+            if (isSupportedAudioPath(lower)) {
+                audioEntries.add(e.getValue());
+            }
+        }
+        if (audioEntries.isEmpty()) {
+            throw new IOException("NO_IMPORTABLE_TRACKS");
+        }
+
+        final class PendingAlbum {
+            final String id = "alb_" + UUID.randomUUID().toString();
+            String folderPrefix;
+            String title;
+            String releaseYear;
+            String genre;
+            String artworkId;
+            byte[] coverBytes;
+            int nextTrackCounter = 1;
+        }
+
+        Map<String, PendingAlbum> albumByKey = new LinkedHashMap<>();
+        long now = System.currentTimeMillis();
+        int total = audioEntries.size();
+
+        for (int i = 0; i < total; i++) {
+            checkCancelled(jobId);
+            ZipEntry audioEntry = audioEntries.get(i);
+            String fullPath = normalizeZipPath(audioEntry.getName());
+            String baseFileName = getBaseName(fullPath);
+
+            int pct = 5 + (int) Math.round((i * 93.0) / Math.max(1, total));
+            emitZipProgress(jobId, pct, i + 1, total, baseFileName);
+
+            File srcTmp = new File(getTempDir(), "zipscan_" + jobId + "_" + i + ".tmp");
+            Mp3Tools.ParsedId3Metadata tags = new Mp3Tools.ParsedId3Metadata();
+            try {
+                writeZipEntryToFile(jobId, zipFile, audioEntry, srcTmp);
+                if (fullPath.toLowerCase(Locale.ROOT).endsWith(".mp3")) {
+                    tags = Mp3Tools.parseId3v2Tags(srcTmp);
+                }
+
+                int lastSlash = fullPath.lastIndexOf('/');
+                String folderPath = lastSlash >= 0 ? fullPath.substring(0, lastSlash) : "";
+                String relAfterPrefix = stripKnownMusakPrefix(fullPath);
+                int relSlash = relAfterPrefix.lastIndexOf('/');
+                String relFolderName = relSlash >= 0 ? relAfterPrefix.substring(0, relSlash) : "";
+                if (relFolderName.contains("/")) {
+                    relFolderName = relFolderName.substring(relFolderName.lastIndexOf('/') + 1);
+                }
+
+                String albumTitleCandidate = !relFolderName.isEmpty()
+                    ? relFolderName
+                    : (tags.album != null && !tags.album.isEmpty() ? tags.album : "DIMENUVEL");
+                if (tags.album != null && !tags.album.isEmpty() && !relFolderName.isEmpty()) {
+                    albumTitleCandidate = tags.album;
+                }
+
+                String albumKey = !folderPath.isEmpty()
+                    ? ("dir:" + folderPath.toLowerCase(Locale.ROOT))
+                    : ("title:" + albumTitleCandidate.toLowerCase(Locale.ROOT));
+
+                PendingAlbum alb = albumByKey.get(albumKey);
+                if (alb == null) {
+                    alb = new PendingAlbum();
+                    alb.folderPrefix = folderPath;
+                    alb.title = albumTitleCandidate;
+                    alb.releaseYear = tags.year != null ? tags.year : "";
+                    alb.genre = tags.genre != null ? tags.genre : "";
+
+                    // Look for folder Cover image first, else fallback to embedded APIC cover
+                    byte[] rawCover = findFolderCoverBytes(zipFile, folderPath, exactEntries, lowerEntries);
+                    if (rawCover == null && tags.coverArtBytes != null) {
+                        rawCover = tags.coverArtBytes;
+                    }
+                    if (rawCover != null) {
+                        byte[] normJpeg = normalizeImageToJpeg(rawCover);
+                        if (normJpeg != null && normJpeg.length > 0) {
+                            alb.artworkId = "art_" + UUID.randomUUID().toString();
+                            File artFile = new File(getArtworkDir(), alb.artworkId + ".jpg");
+                            try (FileOutputStream fos = new FileOutputStream(artFile)) {
+                                fos.write(normJpeg);
+                            }
+                            createdFiles.add(artFile);
+                            alb.coverBytes = normJpeg;
+                        }
+                    }
+                    albumByKey.put(albumKey, alb);
+                } else {
+                    if ((alb.releaseYear == null || alb.releaseYear.isEmpty()) && tags.year != null) {
+                        alb.releaseYear = tags.year;
+                    }
+                    if ((alb.genre == null || alb.genre.isEmpty()) && tags.genre != null) {
+                        alb.genre = tags.genre;
+                    }
+                    if (alb.artworkId == null && tags.coverArtBytes != null) {
+                        byte[] normJpeg = normalizeImageToJpeg(tags.coverArtBytes);
+                        if (normJpeg != null && normJpeg.length > 0) {
+                            alb.artworkId = "art_" + UUID.randomUUID().toString();
+                            File artFile = new File(getArtworkDir(), alb.artworkId + ".jpg");
+                            try (FileOutputStream fos = new FileOutputStream(artFile)) {
+                                fos.write(normJpeg);
+                            }
+                            createdFiles.add(artFile);
+                            alb.coverBytes = normJpeg;
+                        }
+                    }
+                }
+
+                String nameNoExt = stripAudioExtension(baseFileName);
+                int parsedNum = 0;
+                String parsedTitle = nameNoExt;
+                Matcher m = Pattern.compile("^(\\d{1,3})\\s*[-._]\\s*(.+)$").matcher(nameNoExt);
+                if (m.matches()) {
+                    try {
+                        parsedNum = Math.max(1, Integer.parseInt(m.group(1)));
+                        parsedTitle = m.group(2).trim();
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+
+                String trackTitle = (tags.title != null && !tags.title.isEmpty()) ? tags.title : parsedTitle;
+                if (trackTitle.isEmpty()) trackTitle = "Track";
+                int trackNumber = tags.trackNumber > 0
+                    ? tags.trackNumber
+                    : (parsedNum > 0 ? parsedNum : alb.nextTrackCounter);
+                alb.nextTrackCounter = Math.max(alb.nextTrackCounter, trackNumber) + 1;
+
+                String lyrics = "";
+                ZipEntry lyrEntry = findTrackLyricsEntry(folderPath, nameNoExt, exactEntries, lowerEntries);
+                if (lyrEntry != null) {
+                    lyrics = parseLyricsTxt(
+                        new String(readZipEntryBytes(zipFile, lyrEntry), StandardCharsets.UTF_8),
+                        trackTitle,
+                        alb.title
+                    );
+                }
+
+                byte[] effectiveCoverBytes = alb.coverBytes;
+                String trackArtworkId = null;
+                if (tags.coverArtBytes != null && tags.coverArtBytes.length > 0 && alb.coverBytes == null) {
+                    byte[] normTrackArt = normalizeImageToJpeg(tags.coverArtBytes);
+                    if (normTrackArt != null && normTrackArt.length > 0) {
+                        trackArtworkId = "art_" + UUID.randomUUID().toString();
+                        File artFile = new File(getArtworkDir(), trackArtworkId + ".jpg");
+                        try (FileOutputStream fos = new FileOutputStream(artFile)) {
+                            fos.write(normTrackArt);
+                        }
+                        createdFiles.add(artFile);
+                        effectiveCoverBytes = normTrackArt;
+                    }
+                }
+
+                String trackId = "trk_" + UUID.randomUUID().toString();
+                JSObject trObj = processExtractedAudioFile(
+                    jobId,
+                    srcTmp,
+                    fullPath,
+                    trackId,
+                    alb.id,
+                    trackTitle,
+                    alb.title,
+                    trackNumber,
+                    alb.releaseYear,
+                    alb.genre,
+                    trackArtworkId,
+                    effectiveCoverBytes,
+                    lyrics,
+                    "",
+                    now + i,
+                    createdFiles
+                );
+                outTracks.add(trObj);
+            } finally {
+                if (srcTmp.exists()) srcTmp.delete();
+            }
+        }
+
+        int idx = 0;
+        for (PendingAlbum alb : albumByKey.values()) {
+            JSObject albObj = new JSObject();
+            albObj.put("id", alb.id);
+            albObj.put("title", alb.title);
+            if (alb.releaseYear != null && !alb.releaseYear.isEmpty()) albObj.put("releaseYear", alb.releaseYear);
+            if (alb.genre != null && !alb.genre.isEmpty()) albObj.put("genre", alb.genre);
+            if (alb.artworkId != null && !alb.artworkId.isEmpty()) albObj.put("artworkId", alb.artworkId);
+            albObj.put("createdAt", now + idx);
+            albObj.put("updatedAt", now + idx);
+            outAlbums.add(albObj);
+            idx += 1;
+        }
+    }
+
+    private JSObject processZipAudioEntry(
+        String jobId,
+        ZipFile zipFile,
+        ZipEntry audioEntry,
+        String trackId,
+        String albumId,
+        String title,
+        String albumTitle,
+        int trackNumber,
+        String year,
+        String genre,
+        String trackArtworkId,
+        byte[] coverBytes,
+        String lyrics,
+        String description,
+        long timestamp,
+        List<File> createdFiles
+    ) throws Exception {
+        File srcTmp = new File(getTempDir(), trackId + "_zipsrc.tmp");
+        try {
+            writeZipEntryToFile(jobId, zipFile, audioEntry, srcTmp);
+            return processExtractedAudioFile(
+                jobId,
+                srcTmp,
+                audioEntry.getName(),
+                trackId,
+                albumId,
+                title,
+                albumTitle,
+                trackNumber,
+                year,
+                genre,
+                trackArtworkId,
+                coverBytes,
+                lyrics,
+                description,
+                timestamp,
+                createdFiles
+            );
+        } finally {
+            if (srcTmp.exists()) srcTmp.delete();
+        }
+    }
+
+    private JSObject processExtractedAudioFile(
+        String jobId,
+        File srcTmp,
+        String entryName,
+        String trackId,
+        String albumId,
+        String title,
+        String albumTitle,
+        int trackNumber,
+        String year,
+        String genre,
+        String trackArtworkId,
+        byte[] coverBytes,
+        String lyrics,
+        String description,
+        long timestamp,
+        List<File> createdFiles
+    ) throws Exception {
+        File rawMp3 = new File(getTempDir(), trackId + "_zipraw.mp3");
+        File taggedMp3 = new File(getTempDir(), trackId + "_ziptagged.mp3");
+        File finalFile = new File(getAudioDir(), trackId + ".mp3");
+
+        try {
+            Mp3Tools.Inspection srcCheck = Mp3Tools.inspectMp3File(srcTmp);
+            boolean reencoded;
+            if (srcCheck.isValidMp3 && srcCheck.isCbr320) {
+                reencoded = false;
+                Mp3Tools.writeId3v23SliceToFile(
+                    srcTmp,
+                    taggedMp3,
+                    srcCheck.audioStartOffset,
+                    srcCheck.audioEndOffset,
+                    title,
+                    "DIMENUVEL",
+                    albumTitle,
+                    trackNumber,
+                    year,
+                    genre,
+                    coverBytes
+                );
+            } else {
+                reencoded = true;
+                decodeAndEncode320(jobId, srcTmp, rawMp3);
+                checkCancelled(jobId);
+                Mp3Tools.writeId3v23ToFile(
+                    rawMp3,
+                    taggedMp3,
+                    title,
+                    "DIMENUVEL",
+                    albumTitle,
+                    trackNumber,
+                    year,
+                    genre,
+                    coverBytes
+                );
+            }
+
+            checkCancelled(jobId);
+            Mp3Tools.Inspection verified = Mp3Tools.inspectMp3File(taggedMp3);
+            if (!verified.isValidMp3 || !verified.isCbr320 || taggedMp3.length() < 1024) {
+                throw new IOException("Imported track failed 320 kbps CBR verification: " + entryName);
+            }
+
+            if (finalFile.exists()) finalFile.delete();
+            if (!taggedMp3.renameTo(finalFile)) {
+                copyFile(taggedMp3, finalFile);
+            }
+            createdFiles.add(finalFile);
+
+            String lower = entryName.toLowerCase(Locale.ROOT);
+            String sourceFormat = (lower.endsWith(".m4a") || lower.endsWith(".mp4"))
+                ? "m4a"
+                : (lower.endsWith(".wav") ? "wav" : "mp3");
+
+            JSObject tr = new JSObject();
+            tr.put("id", trackId);
+            tr.put("albumId", albumId);
+            tr.put("title", title);
+            tr.put("trackNumber", Math.max(1, trackNumber));
+            tr.put("audioFileName", finalFile.getName());
+            tr.put("durationSec", verified.durationSec);
+            tr.put("bitrateKbps", 320);
+            tr.put("sampleRateHz", verified.sampleRateHz);
+            tr.put("channels", verified.channels);
+            tr.put("sourceFormat", sourceFormat);
+            tr.put("reencoded", reencoded);
+            tr.put("fileSizeBytes", finalFile.length());
+            if (trackArtworkId != null && !trackArtworkId.isEmpty()) {
+                tr.put("artworkId", trackArtworkId);
+            }
+            if (lyrics != null && !lyrics.isEmpty()) {
+                tr.put("lyrics", lyrics);
+            }
+            if (description != null && !description.isEmpty()) {
+                tr.put("description", description);
+            }
+            tr.put("createdAt", timestamp);
+            tr.put("updatedAt", timestamp);
+            return tr;
+        } finally {
+            if (rawMp3.exists()) rawMp3.delete();
+            if (taggedMp3.exists()) taggedMp3.delete();
+        }
+    }
+
+    private void emitZipProgress(String jobId, int percent, int current, int total, String fileName) {
+        JSObject data = new JSObject();
+        data.put("jobId", jobId);
+        data.put("percent", Math.max(0, Math.min(100, percent)));
+        data.put("current", current);
+        data.put("total", total);
+        data.put("fileName", fileName != null ? fileName : "");
+        notifyListeners("zipImportProgress", data);
+    }
+
+    private static String normalizeZipPath(String raw) {
+        if (raw == null) return "";
+        String clean = raw.replace('\\', '/').trim();
+        while (clean.startsWith("/")) clean = clean.substring(1);
+        return clean;
+    }
+
+    private static boolean isIgnoredZipPath(String path) {
+        String lower = path.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("__macosx/") || lower.contains("/__macosx/")) return true;
+        String base = getBaseName(lower);
+        return base.isEmpty() || base.startsWith("._") || ".ds_store".equals(base) || "thumbs.db".equals(base);
+    }
+
+    private static String getBaseName(String path) {
+        int idx = path.lastIndexOf('/');
+        return idx >= 0 ? path.substring(idx + 1) : path;
+    }
+
+    private static String stripAudioExtension(String name) {
+        return name.replaceAll("(?i)\\.(mp3|m4a|mp4|wav)$", "");
+    }
+
+    private static boolean isSupportedAudioPath(String lowerPath) {
+        return lowerPath.endsWith(".mp3")
+            || lowerPath.endsWith(".m4a")
+            || lowerPath.endsWith(".mp4")
+            || lowerPath.endsWith(".wav");
+    }
+
+    private static String stripKnownMusakPrefix(String path) {
+        String lower = path.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("musak/dimenuvel/")) {
+            return path.substring("musak/dimenuvel/".length());
+        }
+        if (lower.startsWith("musak/")) {
+            return path.substring("musak/".length());
+        }
+        return path;
+    }
+
+    private static ZipEntry findZipEntry(
+        String path,
+        Map<String, ZipEntry> exactEntries,
+        Map<String, ZipEntry> lowerEntries
+    ) {
+        String norm = normalizeZipPath(path);
+        ZipEntry exact = exactEntries.get(norm);
+        if (exact != null) return exact;
+        return lowerEntries.get(norm.toLowerCase(Locale.ROOT));
+    }
+
+    private static byte[] readZipEntryBytes(ZipFile zf, ZipEntry entry) throws IOException {
+        try (InputStream is = zf.getInputStream(entry);
+             ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = is.read(buf)) != -1) {
+                bos.write(buf, 0, n);
+            }
+            return bos.toByteArray();
+        }
+    }
+
+    private void writeZipEntryToFile(String jobId, ZipFile zf, ZipEntry entry, File dst) throws Exception {
+        try (InputStream is = zf.getInputStream(entry);
+             FileOutputStream fos = new FileOutputStream(dst)) {
+            byte[] buf = new byte[32768];
+            int n;
+            while ((n = is.read(buf)) != -1) {
+                checkCancelled(jobId);
+                fos.write(buf, 0, n);
+            }
+        }
+    }
+
+    private static byte[] findFolderCoverBytes(
+        ZipFile zf,
+        String folderPath,
+        Map<String, ZipEntry> exactEntries,
+        Map<String, ZipEntry> lowerEntries
+    ) throws IOException {
+        String prefix = folderPath.isEmpty() ? "" : (folderPath + "/");
+        String[] candidates = {
+            "Cover.jpg", "Cover.jpeg", "Cover.png", "Cover.webp",
+            "cover.jpg", "cover.jpeg", "cover.png", "folder.jpg", "album.jpg"
+        };
+        for (String c : candidates) {
+            ZipEntry e = findZipEntry(prefix + c, exactEntries, lowerEntries);
+            if (e != null) {
+                return readZipEntryBytes(zf, e);
+            }
+        }
+        for (Map.Entry<String, ZipEntry> entry : exactEntries.entrySet()) {
+            String key = entry.getKey();
+            if (!key.startsWith(prefix)) continue;
+            String rest = key.substring(prefix.length());
+            if (rest.contains("/")) continue;
+            String lower = rest.toLowerCase(Locale.ROOT);
+            if (lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") || lower.endsWith(".webp")) {
+                return readZipEntryBytes(zf, entry.getValue());
+            }
+        }
+        return null;
+    }
+
+    private static ZipEntry findTrackLyricsEntry(
+        String folderPath,
+        String audioBaseNameNoExt,
+        Map<String, ZipEntry> exactEntries,
+        Map<String, ZipEntry> lowerEntries
+    ) {
+        String prefix = folderPath.isEmpty() ? "" : (folderPath + "/");
+        ZipEntry e = findZipEntry(prefix + "Lyrics/" + audioBaseNameNoExt + ".txt", exactEntries, lowerEntries);
+        if (e != null) return e;
+        return findZipEntry(prefix + audioBaseNameNoExt + ".txt", exactEntries, lowerEntries);
+    }
+
+    private static String parseLyricsTxt(String raw, String trackTitle, String albumTitle) {
+        if (raw == null) return "";
+        String text = raw.replace("\r\n", "\n").replace('\r', '\n');
+        if (text.startsWith("\uFEFF")) text = text.substring(1);
+        text = text.trim();
+        // Strip exported MUSAK header: "<Title>\nDIMENUVEL — <Album>\n\n..."
+        String[] lines = text.split("\n", 4);
+        if (lines.length >= 4 && lines[1].startsWith("DIMENUVEL") && lines[2].trim().isEmpty()) {
+            return lines[3].trim();
+        }
+        return text;
+    }
+
+    private static byte[] normalizeImageToJpeg(byte[] rawBytes) {
+        if (rawBytes == null || rawBytes.length == 0) return null;
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.length, bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+
+            int maxDim = 1000;
+            int sampleSize = 1;
+            while ((bounds.outWidth / sampleSize) > maxDim * 2
+                || (bounds.outHeight / sampleSize) > maxDim * 2) {
+                sampleSize *= 2;
+            }
+
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sampleSize;
+            Bitmap decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.length, opts);
+            if (decoded == null) return null;
+
+            int w = decoded.getWidth();
+            int h = decoded.getHeight();
+            double scale = Math.min(1.0, (double) maxDim / Math.max(w, h));
+            int tw = Math.max(1, (int) Math.round(w * scale));
+            int th = Math.max(1, (int) Math.round(h * scale));
+
+            Bitmap target = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(target);
+            canvas.drawColor(Color.BLACK);
+            Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
+            canvas.drawBitmap(decoded, null, new Rect(0, 0, tw, th), paint);
+            if (target != decoded) decoded.recycle();
+
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            target.compress(Bitmap.CompressFormat.JPEG, 90, bos);
+            target.recycle();
+            return bos.toByteArray();
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    @PluginMethod
     public void setPlaybackQueue(PluginCall call) {
         JSArray items = call.getArray("items");
         int startIndex = call.getInt("startIndex", 0);
@@ -746,6 +1619,18 @@ public class MusakAudioPlugin extends Plugin {
     public void pause(PluginCall call) {
         ensureMediaController(() -> {
             if (mediaController != null) mediaController.pause();
+            notifyPlaybackChanged();
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void stop(PluginCall call) {
+        ensureMediaController(() -> {
+            if (mediaController != null) {
+                mediaController.stop();
+                mediaController.clearMediaItems();
+            }
             notifyPlaybackChanged();
             call.resolve();
         });

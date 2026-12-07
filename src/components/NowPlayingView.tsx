@@ -8,6 +8,7 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  Square,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -29,6 +30,7 @@ interface MiniPlayerBarProps {
   state: PlaybackState;
   t: TranslationDictionary;
   onTogglePlay: () => void;
+  onStop: () => void;
   onNext: () => void;
   onOpenExpanded: () => void;
 }
@@ -39,6 +41,7 @@ export function MiniPlayerBar({
   state,
   t,
   onTogglePlay,
+  onStop,
   onNext,
   onOpenExpanded,
 }: MiniPlayerBarProps) {
@@ -89,6 +92,15 @@ export function MiniPlayerBar({
           </button>
           <button
             type="button"
+            onClick={onStop}
+            aria-label={t.stop}
+            title={t.stop}
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+          >
+            <Square size={17} />
+          </button>
+          <button
+            type="button"
             onClick={onNext}
             aria-label={t.next}
             className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
@@ -111,6 +123,7 @@ interface FullPlayerModalProps {
   t: TranslationDictionary;
   onClose: () => void;
   onTogglePlay: () => void;
+  onStop: () => void;
   onPrevious: () => void;
   onNext: () => void;
   onSeek: (sec: number) => void;
@@ -130,6 +143,7 @@ export function FullPlayerModal({
   t,
   onClose,
   onTogglePlay,
+  onStop,
   onPrevious,
   onNext,
   onSeek,
@@ -254,6 +268,19 @@ export function FullPlayerModal({
               className="w-16 h-16 rounded-full bg-[#1D4ED8] hover:bg-[#1E40AF] text-white flex items-center justify-center shadow-sm active:scale-95 transition-transform"
             >
               {state.isPlaying ? <Pause size={28} /> : <Play size={28} className="ml-0.5" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onStop();
+                onClose();
+              }}
+              aria-label={t.stop}
+              title={t.stop}
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-black/5 dark:hover:bg-white/5 transition-colors text-[#6B7280] dark:text-[#9CA3AF]"
+            >
+              <Square size={18} />
             </button>
 
             <button

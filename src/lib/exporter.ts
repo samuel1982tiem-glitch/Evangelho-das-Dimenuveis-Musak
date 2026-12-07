@@ -16,6 +16,35 @@ function formatTrackPrefix(trackNumber: number): string {
   return String(Math.max(1, trackNumber)).padStart(2, '0');
 }
 
+export interface ExportedManifestTrack {
+  id: string;
+  albumId: string;
+  title: string;
+  trackNumber: number;
+  audioPath: string;
+  lyricsPath?: string;
+  lyrics?: string;
+  description?: string;
+  durationSec?: number;
+}
+
+export interface ExportedManifestAlbum {
+  id: string;
+  title: string;
+  releaseYear?: string;
+  genre?: string;
+  description?: string;
+  coverPath?: string;
+}
+
+export interface ExportedManifest {
+  format: 'musak-library-v1';
+  artist: 'DIMENUVEL';
+  exportedAt: number;
+  albums: ExportedManifestAlbum[];
+  tracks: ExportedManifestTrack[];
+}
+
 export async function buildExportZip(
   albums: Album[],
   tracks: Track[],
@@ -35,6 +64,8 @@ export async function buildExportZip(
     : albums;
 
   let exportedTracksCount = 0;
+  const manifestAlbums: ExportedManifestAlbum[] = [];
+  const manifestTracks: ExportedManifestTrack[] = [];
 
   for (const album of targetAlbums) {
     const albumTracks = tracks
@@ -52,9 +83,20 @@ export async function buildExportZip(
     if (!albumFolder) continue;
 
     const albumArtBytes = album.artworkId ? await readArtworkBytes(album.artworkId) : null;
+    let coverPath: string | undefined;
     if (albumArtBytes && albumArtBytes.length > 0) {
       albumFolder.file('Cover.jpg', albumArtBytes);
+      coverPath = `${albumFolderName}/Cover.jpg`;
     }
+
+    manifestAlbums.push({
+      id: album.id,
+      title: album.title,
+      releaseYear: album.releaseYear,
+      genre: album.genre,
+      description: album.description,
+      coverPath,
+    });
 
     let lyricsFolder: JSZip | null = null;
 
@@ -78,9 +120,11 @@ export async function buildExportZip(
       });
 
       const baseName = `${formatTrackPrefix(track.trackNumber)} - ${sanitizeFileName(track.title, 'Track')}`;
+      const audioRelPath = `${albumFolderName}/${baseName}.mp3`;
       albumFolder.file(`${baseName}.mp3`, taggedMp3);
       exportedTracksCount += 1;
 
+      let lyricsRelPath: string | undefined;
       if (track.lyrics && track.lyrics.trim().length > 0) {
         if (!lyricsFolder) {
           lyricsFolder = albumFolder.folder('Lyrics');
@@ -88,13 +132,35 @@ export async function buildExportZip(
         // Include UTF-8 BOM + normalized LF for universal Android/Windows/macOS readability
         const utf8Text = `\uFEFF${track.title}\nDIMENUVEL — ${album.title}\n\n${track.lyrics.trim()}\n`;
         lyricsFolder?.file(`${baseName}.txt`, utf8Text);
+        lyricsRelPath = `${albumFolderName}/Lyrics/${baseName}.txt`;
       }
+
+      manifestTracks.push({
+        id: track.id,
+        albumId: album.id,
+        title: track.title,
+        trackNumber: track.trackNumber,
+        audioPath: audioRelPath,
+        lyricsPath: lyricsRelPath,
+        lyrics: track.lyrics,
+        description: track.description,
+        durationSec: track.durationSec,
+      });
     }
   }
 
   if (exportedTracksCount === 0) {
     throw new Error('NO_EXPORTABLE_TRACKS');
   }
+
+  const manifest: ExportedManifest = {
+    format: 'musak-library-v1',
+    artist: 'DIMENUVEL',
+    exportedAt: Date.now(),
+    albums: manifestAlbums,
+    tracks: manifestTracks,
+  };
+  root.file('musak-library.json', JSON.stringify(manifest, null, 2));
 
   const zipBytes = await zip.generateAsync({
     type: 'uint8array',

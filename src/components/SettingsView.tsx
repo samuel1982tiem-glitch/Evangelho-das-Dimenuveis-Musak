@@ -1,4 +1,4 @@
-import { Bell, CheckCircle2, AlertTriangle, FolderArchive, RefreshCw } from 'lucide-react';
+import { Bell, CheckCircle2, AlertTriangle, FolderArchive, RefreshCw, Upload } from 'lucide-react';
 import type { TranslationDictionary } from '../i18n/translations';
 import { isAndroidNative } from '../lib/nativeBridge';
 import type { Language, ThemeMode } from '../types/musak';
@@ -13,6 +13,7 @@ interface SettingsViewProps {
   onChangeLanguage: (lang: Language) => void;
   onChangeTheme: (theme: ThemeMode) => void;
   onVerifyIntegrity: () => void;
+  onOpenImport: () => void;
   onOpenExport: () => void;
   onRequestNotifications: () => void;
 }
@@ -27,6 +28,7 @@ export function SettingsView({
   onChangeLanguage,
   onChangeTheme,
   onVerifyIntegrity,
+  onOpenImport,
   onOpenExport,
   onRequestNotifications,
 }: SettingsViewProps) {
@@ -122,6 +124,24 @@ export function SettingsView({
             </div>
           </div>
         )}
+
+        {/* Import */}
+        <div className="space-y-3 pt-4 border-t border-black/8 dark:border-white/8">
+          <span className="block text-sm font-medium">{t.importTitle}</span>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] max-w-md">
+              {t.importSubtitle}
+            </p>
+            <button
+              type="button"
+              onClick={onOpenImport}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-medium flex items-center gap-2 transition-colors whitespace-nowrap"
+            >
+              <Upload size={16} />
+              <span>{t.navImport}</span>
+            </button>
+          </div>
+        </div>
 
         {/* Export */}
         <div className="space-y-3 pt-4 border-t border-black/8 dark:border-white/8">

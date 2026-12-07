@@ -198,6 +198,36 @@ export function useMusakPlayer(albums: Album[], tracks: Track[]) {
     }
   }, []);
 
+  const stop = useCallback(async () => {
+    setShuffledOrder([]);
+    if (isAndroidNative()) {
+      await MusakNative.stop().catch(() => undefined);
+    } else {
+      const audio = audioRef.current;
+      if (audio) {
+        audio.pause();
+        audio.removeAttribute('src');
+        audio.load();
+      }
+      if (activeObjectUrlRef.current) {
+        URL.revokeObjectURL(activeObjectUrlRef.current);
+        activeObjectUrlRef.current = null;
+      }
+      if ('mediaSession' in navigator) {
+        navigator.mediaSession.metadata = null;
+      }
+    }
+    setState((prev) => ({
+      ...prev,
+      currentTrackId: null,
+      currentAlbumId: null,
+      queueTrackIds: [],
+      isPlaying: false,
+      currentTimeSec: 0,
+      durationSec: 0,
+    }));
+  }, []);
+
   const seekTo = useCallback(async (positionSec: number) => {
     const clamped = Math.max(0, positionSec);
     if (isAndroidNative()) {
@@ -231,11 +261,7 @@ export function useMusakPlayer(albums: Album[], tracks: Track[]) {
       if (cur.repeatMode === 'all') {
         nextIdx = 0;
       } else {
-        setState((prev) => ({ ...prev, isPlaying: false, currentTimeSec: 0 }));
-        if (audioRef.current) {
-          audioRef.current.pause();
-          audioRef.current.currentTime = 0;
-        }
+        await stop();
         return;
       }
     }
@@ -244,7 +270,7 @@ export function useMusakPlayer(albums: Album[], tracks: Track[]) {
     if (nextTrack) {
       await loadWebAudioTrack(nextTrack, true);
     }
-  }, [loadWebAudioTrack]);
+  }, [loadWebAudioTrack, stop]);
 
   const previous = useCallback(async () => {
     if (isAndroidNative()) {
@@ -317,28 +343,14 @@ export function useMusakPlayer(albums: Album[], tracks: Track[]) {
 
   const stopIfTrackRemoved = useCallback(async (removedTrackIds: Set<string>) => {
     if (stateRef.current.currentTrackId && removedTrackIds.has(stateRef.current.currentTrackId)) {
-      if (isAndroidNative()) {
-        await MusakNative.pause().catch(() => undefined);
-      } else if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current.src = '';
-      }
-      setState((prev) => ({
-        ...prev,
-        currentTrackId: null,
-        currentAlbumId: null,
-        queueTrackIds: prev.queueTrackIds.filter((id) => !removedTrackIds.has(id)),
-        isPlaying: false,
-        currentTimeSec: 0,
-        durationSec: 0,
-      }));
+      await stop();
     } else {
       setState((prev) => ({
         ...prev,
         queueTrackIds: prev.queueTrackIds.filter((id) => !removedTrackIds.has(id)),
       }));
     }
-  }, []);
+  }, [stop]);
 
   // Setup Web Audio + MediaSession listeners OR Android Native playbackStateChanged listener
   useEffect(() => {
@@ -371,10 +383,14 @@ export function useMusakPlayer(albums: Album[], tracks: Track[]) {
         setState((prev) => ({
           ...prev,
           currentTrackId: nativeState.currentTrackId,
-          currentAlbumId: matched?.albumId ?? prev.currentAlbumId,
+          currentAlbumId: nativeState.currentTrackId
+            ? (matched?.albumId ?? prev.currentAlbumId)
+            : null,
           isPlaying: nativeState.isPlaying,
           currentTimeSec: nativeState.currentTimeSec,
-          durationSec: nativeState.durationSec || matched?.durationSec || prev.durationSec,
+          durationSec: nativeState.currentTrackId
+            ? (nativeState.durationSec || matched?.durationSec || prev.durationSec)
+            : 0,
           volume: nativeState.volume,
           shuffle: nativeState.shuffle,
           repeatMode: nativeState.repeatMode,
@@ -478,6 +494,7 @@ export function useMusakPlayer(albums: Album[], tracks: Track[]) {
     currentPositionIndex,
     playQueue,
     togglePlayPause,
+    stop,
     seekTo,
     next,
     previous,
