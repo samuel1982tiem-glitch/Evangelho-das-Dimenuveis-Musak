@@ -4,6 +4,7 @@ import { readArtworkDataUrl } from '../lib/storage';
 
 interface ArtworkBoxProps {
   artworkId?: string;
+  directSrc?: string;
   alt: string;
   className?: string;
   iconSize?: number;
@@ -11,16 +12,21 @@ interface ArtworkBoxProps {
 
 export function ArtworkBox({
   artworkId,
+  directSrc,
   alt,
   className = 'w-12 h-12 rounded-lg',
   iconSize = 20,
 }: ArtworkBoxProps) {
-  const [src, setSrc] = useState<string | null>(null);
+  const [src, setSrc] = useState<string | null>(directSrc ?? null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     setFailed(false);
+    if (directSrc) {
+      setSrc(directSrc);
+      return;
+    }
     if (!artworkId) {
       setSrc(null);
       return;
@@ -37,7 +43,7 @@ export function ArtworkBox({
     return () => {
       cancelled = true;
     };
-  }, [artworkId]);
+  }, [artworkId, directSrc]);
 
   if (src && !failed) {
     return (

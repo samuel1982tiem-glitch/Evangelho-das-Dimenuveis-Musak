@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Album, EqualizerSettings, PlaybackState, RepeatMode, Track } from '../types/musak';
+import type {
+  Album,
+  DeviceTrack,
+  EqualizerSettings,
+  PlaybackState,
+  PlayerDisplayTrack,
+  RepeatMode,
+  Track,
+} from '../types/musak';
 import { EQUALIZER_BANDS } from '../lib/equalizer';
 import { isAndroidNative, MusakNative } from '../lib/nativeBridge';
 import { readArtworkDataUrl, readAudioPlaybackUrl } from '../lib/storage';
@@ -19,7 +27,8 @@ const INITIAL_STATE: PlaybackState = {
 export function useMusakPlayer(
   albums: Album[],
   tracks: Track[],
-  equalizer: EqualizerSettings
+  equalizer: EqualizerSettings,
+  deviceTracks: DeviceTrack[] = []
 ) {
   const [state, setState] = useState<PlaybackState>(INITIAL_STATE);
   const [shuffledOrder, setShuffledOrder] = useState<string[]>([]);
@@ -32,11 +41,13 @@ export function useMusakPlayer(
   const stateRef = useRef<PlaybackState>(state);
   const tracksRef = useRef<Track[]>(tracks);
   const albumsRef = useRef<Album[]>(albums);
+  const deviceTracksRef = useRef<DeviceTrack[]>(deviceTracks);
   const shuffledOrderRef = useRef<string[]>(shuffledOrder);
 
   stateRef.current = state;
   tracksRef.current = tracks;
   albumsRef.current = albums;
+  deviceTracksRef.current = deviceTracks;
   shuffledOrderRef.current = shuffledOrder;
   eqSettingsRef.current = equalizer;
 
@@ -96,6 +107,12 @@ export function useMusakPlayer(
     return map;
   }, [tracks]);
 
+  const deviceTrackById = useMemo(() => {
+    const map = new Map<string, DeviceTrack>();
+    for (const dt of deviceTracks) map.set(dt.id, dt);
+    return map;
+  }, [deviceTracks]);
+
   const albumById = useMemo(() => {
     const map = new Map<string, Album>();
     for (const a of albums) map.set(a.id, a);
@@ -107,30 +124,74 @@ export function useMusakPlayer(
   }, [state.shuffle, shuffledOrder, state.queueTrackIds]);
 
   const currentTrack = state.currentTrackId ? trackById.get(state.currentTrackId) ?? null : null;
+  const currentDeviceTrack = state.currentTrackId
+    ? deviceTrackById.get(state.currentTrackId) ?? null
+    : null;
   const currentAlbum = currentTrack ? albumById.get(currentTrack.albumId) ?? null : null;
   const currentPositionIndex = state.currentTrackId
     ? activeQueue.indexOf(state.currentTrackId)
     : -1;
 
-  const loadWebAudioTrack = useCallback(
-    async (track: Track, autoPlay: boolean) => {
+  const currentDisplayTrack: PlayerDisplayTrack | null = useMemo(() => {
+    if (currentTrack) {
+      return {
+        id: currentTrack.id,
+        title: currentTrack.title,
+        artist: 'DIMENUVEL',
+        albumTitle: currentAlbum?.title || 'MUSAK',
+        durationSec: currentTrack.durationSec,
+        bitrateLabel: `${currentTrack.bitrateKbps} kbps MP3`,
+        artworkId: currentTrack.artworkId || currentAlbum?.artworkId,
+        sourceTrack: currentTrack,
+        isDeviceTrack: false,
+      };
+    }
+    if (currentDeviceTrack) {
+      return {
+        id: currentDeviceTrack.id,
+        title: currentDeviceTrack.title,
+        artist: currentDeviceTrack.artist,
+        albumTitle: currentDeviceTrack.albumTitle,
+        durationSec: currentDeviceTrack.durationSec,
+        artworkDataUrl: currentDeviceTrack.artworkDataUrl,
+        isDeviceTrack: true,
+      };
+    }
+    return null;
+  }, [currentTrack, currentAlbum, currentDeviceTrack]);
+
+  const loadWebAudioAnyTrack = useCallback(
+    async (itemId: string, autoPlay: boolean) => {
       const audio = audioRef.current;
       if (!audio) return;
+
+      const libraryTrack = tracksRef.current.find((t) => t.id === itemId);
+      const devTrack = deviceTracksRef.current.find((dt) => dt.id === itemId);
+      if (!libraryTrack && !devTrack) return;
 
       if (activeObjectUrlRef.current) {
         URL.revokeObjectURL(activeObjectUrlRef.current);
         activeObjectUrlRef.current = null;
       }
 
-      const url = await readAudioPlaybackUrl(track.audioFileName);
+      let url: string | null = null;
+      if (libraryTrack) {
+        url = await readAudioPlaybackUrl(libraryTrack.audioFileName);
+      } else if (devTrack?.file) {
+        url = URL.createObjectURL(devTrack.file);
+      }
+
+      const fallbackDuration = libraryTrack?.durationSec || devTrack?.durationSec || 0;
+      const nextAlbumId = libraryTrack ? libraryTrack.albumId : null;
+
       if (!url) {
         setState((prev) => ({
           ...prev,
-          currentTrackId: track.id,
-          currentAlbumId: track.albumId,
+          currentTrackId: itemId,
+          currentAlbumId: nextAlbumId,
           isPlaying: false,
           currentTimeSec: 0,
-          durationSec: track.durationSec || 0,
+          durationSec: fallbackDuration,
         }));
         return;
       }
@@ -142,23 +203,34 @@ export function useMusakPlayer(
 
       setState((prev) => ({
         ...prev,
-        currentTrackId: track.id,
-        currentAlbumId: track.albumId,
+        currentTrackId: itemId,
+        currentAlbumId: nextAlbumId,
         currentTimeSec: 0,
-        durationSec: track.durationSec || 0,
+        durationSec: fallbackDuration,
       }));
 
       // Update Web MediaSession metadata
       if ('mediaSession' in navigator) {
-        const album = albumsRef.current.find((a) => a.id === track.albumId);
-        const artId = track.artworkId || album?.artworkId;
-        const artUrl = artId ? await readArtworkDataUrl(artId) : null;
-        navigator.mediaSession.metadata = new MediaMetadata({
-          title: track.title,
-          artist: 'DIMENUVEL',
-          album: album?.title || 'MUSAK',
-          artwork: artUrl ? [{ src: artUrl, sizes: '512x512', type: 'image/jpeg' }] : [],
-        });
+        if (libraryTrack) {
+          const album = albumsRef.current.find((a) => a.id === libraryTrack.albumId);
+          const artId = libraryTrack.artworkId || album?.artworkId;
+          const artUrl = artId ? await readArtworkDataUrl(artId) : null;
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: libraryTrack.title,
+            artist: 'DIMENUVEL',
+            album: album?.title || 'MUSAK',
+            artwork: artUrl ? [{ src: artUrl, sizes: '512x512', type: 'image/jpeg' }] : [],
+          });
+        } else if (devTrack) {
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: devTrack.title,
+            artist: devTrack.artist || 'MUSAK',
+            album: devTrack.albumTitle || 'MUSAK',
+            artwork: devTrack.artworkDataUrl
+              ? [{ src: devTrack.artworkDataUrl, sizes: '512x512', type: 'image/jpeg' }]
+              : [],
+          });
+        }
       }
 
       if (autoPlay) {
@@ -239,9 +311,76 @@ export function useMusakPlayer(
         return;
       }
 
-      await loadWebAudioTrack(firstTrack, true);
+      await loadWebAudioAnyTrack(firstTrack.id, true);
     },
-    [loadWebAudioTrack]
+    [loadWebAudioAnyTrack]
+  );
+
+  const playDeviceQueue = useCallback(
+    async (queueIds: string[], startTrackId: string, shuffleOverride?: boolean) => {
+      const playableIds = queueIds.filter((id) => {
+        const dt = deviceTracksRef.current.find((x) => x.id === id);
+        return Boolean(dt && (dt.uri || dt.file));
+      });
+      if (playableIds.length === 0) return;
+
+      const startId = playableIds.includes(startTrackId) ? startTrackId : playableIds[0];
+      const useShuffle = shuffleOverride ?? stateRef.current.shuffle;
+
+      let order = [...playableIds];
+      if (useShuffle) {
+        const rest = playableIds.filter((id) => id !== startId);
+        for (let i = rest.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [rest[i], rest[j]] = [rest[j], rest[i]];
+        }
+        order = [startId, ...rest];
+      }
+      setShuffledOrder(useShuffle ? order : []);
+
+      const firstTrack = deviceTracksRef.current.find((t) => t.id === startId);
+      if (!firstTrack) return;
+
+      setState((prev) => ({
+        ...prev,
+        queueTrackIds: playableIds,
+        currentTrackId: startId,
+        currentAlbumId: null,
+        shuffle: useShuffle,
+      }));
+
+      if (isAndroidNative()) {
+        await MusakNative.ensureNotificationPermission().catch(() => undefined);
+        const nativeItems = playableIds
+          .map((id) => deviceTracksRef.current.find((t) => t.id === id))
+          .filter((t): t is DeviceTrack => Boolean(t && t.uri))
+          .map((t) => ({
+            trackId: t.id,
+            albumId: '',
+            title: t.title,
+            albumTitle: t.albumTitle || 'MUSAK',
+            artist: t.artist || 'MUSAK',
+            audioFileName: '',
+            sourceUri: t.uri,
+            durationSec: t.durationSec,
+          }));
+        const startIdx = Math.max(0, nativeItems.findIndex((x) => x.trackId === startId));
+        await MusakNative.setShuffle({ shuffle: useShuffle });
+        await MusakNative.setEqualizer({
+          enabled: eqSettingsRef.current.enabled,
+          bands: eqSettingsRef.current.bands,
+        }).catch(() => undefined);
+        await MusakNative.setPlaybackQueue({
+          items: nativeItems,
+          startIndex: startIdx,
+          autoPlay: true,
+        });
+        return;
+      }
+
+      await loadWebAudioAnyTrack(firstTrack.id, true);
+    },
+    [loadWebAudioAnyTrack]
   );
 
   const togglePlayPause = useCallback(async () => {
@@ -332,11 +471,11 @@ export function useMusakPlayer(
       }
     }
 
-    const nextTrack = tracksRef.current.find((t) => t.id === queue[nextIdx]);
-    if (nextTrack) {
-      await loadWebAudioTrack(nextTrack, true);
+    const nextId = queue[nextIdx];
+    if (nextId) {
+      await loadWebAudioAnyTrack(nextId, true);
     }
-  }, [loadWebAudioTrack, stop]);
+  }, [loadWebAudioAnyTrack, stop]);
 
   const previous = useCallback(async () => {
     if (isAndroidNative()) {
@@ -357,11 +496,11 @@ export function useMusakPlayer(
 
     const idx = queue.indexOf(cur.currentTrackId);
     const prevIdx = idx > 0 ? idx - 1 : cur.repeatMode === 'all' ? queue.length - 1 : 0;
-    const prevTrack = tracksRef.current.find((t) => t.id === queue[prevIdx]);
-    if (prevTrack) {
-      await loadWebAudioTrack(prevTrack, true);
+    const prevId = queue[prevIdx];
+    if (prevId) {
+      await loadWebAudioAnyTrack(prevId, true);
     }
-  }, [loadWebAudioTrack]);
+  }, [loadWebAudioAnyTrack]);
 
   const setVolume = useCallback(async (volume: number) => {
     const clamped = Math.max(0, Math.min(1, volume));
@@ -446,16 +585,19 @@ export function useMusakPlayer(
         const matched = nativeState.currentTrackId
           ? tracksRef.current.find((t) => t.id === nativeState.currentTrackId)
           : undefined;
+        const matchedDevice = nativeState.currentTrackId
+          ? deviceTracksRef.current.find((dt) => dt.id === nativeState.currentTrackId)
+          : undefined;
         setState((prev) => ({
           ...prev,
           currentTrackId: nativeState.currentTrackId,
           currentAlbumId: nativeState.currentTrackId
-            ? (matched?.albumId ?? prev.currentAlbumId)
+            ? (matched ? matched.albumId : matchedDevice ? null : prev.currentAlbumId)
             : null,
           isPlaying: nativeState.isPlaying,
           currentTimeSec: nativeState.currentTimeSec,
           durationSec: nativeState.currentTrackId
-            ? (nativeState.durationSec || matched?.durationSec || prev.durationSec)
+            ? (nativeState.durationSec || matched?.durationSec || matchedDevice?.durationSec || prev.durationSec)
             : 0,
           volume: nativeState.volume,
           shuffle: nativeState.shuffle,
@@ -582,8 +724,10 @@ export function useMusakPlayer(
     activeQueue,
     currentTrack,
     currentAlbum,
+    currentDisplayTrack,
     currentPositionIndex,
     playQueue,
+    playDeviceQueue,
     togglePlayPause,
     stop,
     seekTo,

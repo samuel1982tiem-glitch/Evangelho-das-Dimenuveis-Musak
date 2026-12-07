@@ -93,9 +93,9 @@ export function EqualizerPanel({ equalizer, t, onChange }: EqualizerPanelProps) 
     <div className="space-y-5">
       {/* Enable Switch & Reset */}
       <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <div className="text-sm font-medium">{t.equalizerToggleLabel}</div>
-          <div className="text-xs text-[#6B7280] dark:text-[#9CA3AF] truncate">
+          <div className="text-xs text-[#6B7280] dark:text-[#9CA3AF] break-words">
             {activePresetLabel}
           </div>
         </div>
@@ -189,7 +189,7 @@ export function EqualizerPanel({ equalizer, t, onChange }: EqualizerPanelProps) 
             </span>
           )}
         </div>
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
           {EQUALIZER_PRESETS.map((preset) => {
             const active = equalizer.enabled && equalizer.preset === preset.id;
             return (
@@ -197,7 +197,7 @@ export function EqualizerPanel({ equalizer, t, onChange }: EqualizerPanelProps) 
                 key={preset.id}
                 type="button"
                 onClick={() => handleSelectPreset(preset.id)}
-                className={`min-h-[44px] px-2.5 py-2 rounded-xl text-xs font-medium transition-colors whitespace-nowrap truncate border ${
+                className={`min-h-[44px] px-2.5 py-2 rounded-xl text-xs font-medium transition-colors text-center leading-tight break-words border ${
                   active
                     ? 'bg-[#1D4ED8] border-[#1D4ED8] text-white'
                     : 'bg-transparent border-black/10 dark:border-white/10 text-[#111318] dark:text-[#F2F4F7] hover:bg-black/5 dark:hover:bg-white/5'

@@ -2,7 +2,9 @@ package com.dimenuvel.musak;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.ComponentName;
+import android.content.ContentUris;
 import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Bitmap;
@@ -15,11 +17,13 @@ import android.media.AudioFormat;
 import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
+import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.util.Base64;
 import androidx.activity.result.ActivityResult;
@@ -72,7 +76,9 @@ import java.util.zip.ZipFile;
 @CapacitorPlugin(
     name = "MusakAudio",
     permissions = {
-        @Permission(strings = { Manifest.permission.POST_NOTIFICATIONS }, alias = "notifications")
+        @Permission(strings = { Manifest.permission.POST_NOTIFICATIONS }, alias = "notifications"),
+        @Permission(strings = { Manifest.permission.READ_MEDIA_AUDIO }, alias = "mediaAudio"),
+        @Permission(strings = { Manifest.permission.READ_EXTERNAL_STORAGE }, alias = "storageAudio")
     }
 )
 public class MusakAudioPlugin extends Plugin {
@@ -208,6 +214,220 @@ public class MusakAudioPlugin extends Plugin {
             || getPermissionState("notifications") == PermissionState.GRANTED;
         ret.put("granted", granted);
         call.resolve(ret);
+    }
+
+    private String getAudioPermissionAlias() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ? "mediaAudio" : "storageAudio";
+    }
+
+    @PluginMethod
+    public void checkDeviceAudioPermission(PluginCall call) {
+        JSObject ret = new JSObject();
+        boolean granted = getPermissionState(getAudioPermissionAlias()) == PermissionState.GRANTED;
+        ret.put("granted", granted);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void scanDeviceAudio(PluginCall call) {
+        String alias = getAudioPermissionAlias();
+        if (getPermissionState(alias) != PermissionState.GRANTED) {
+            requestPermissionForAlias(alias, call, "deviceAudioPermissionCallback");
+            return;
+        }
+        runMediaStoreAudioScan(call);
+    }
+
+    @PermissionCallback
+    private void deviceAudioPermissionCallback(PluginCall call) {
+        if (getPermissionState(getAudioPermissionAlias()) == PermissionState.GRANTED) {
+            runMediaStoreAudioScan(call);
+        } else {
+            JSObject ret = new JSObject();
+            ret.put("granted", false);
+            ret.put("tracks", new JSArray());
+            call.resolve(ret);
+        }
+    }
+
+    private void runMediaStoreAudioScan(PluginCall call) {
+        workerExecutor.execute(() -> {
+            JSArray tracksArr = new JSArray();
+            String[] projection = new String[]{
+                MediaStore.Audio.Media._ID,
+                MediaStore.Audio.Media.TITLE,
+                MediaStore.Audio.Media.ARTIST,
+                MediaStore.Audio.Media.ALBUM,
+                MediaStore.Audio.Media.DURATION,
+                MediaStore.Audio.Media.DISPLAY_NAME
+            };
+            String selection =
+                MediaStore.Audio.Media.IS_RINGTONE + " = 0 AND " +
+                MediaStore.Audio.Media.IS_NOTIFICATION + " = 0 AND " +
+                MediaStore.Audio.Media.IS_ALARM + " = 0 AND " +
+                MediaStore.Audio.Media.DURATION + " > 0";
+
+            try (Cursor cursor = getContext().getContentResolver().query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                selection,
+                null,
+                MediaStore.Audio.Media.TITLE + " COLLATE NOCASE ASC"
+            )) {
+                if (cursor != null) {
+                    int idIdx = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID);
+                    int titleIdx = cursor.getColumnIndex(MediaStore.Audio.Media.TITLE);
+                    int artistIdx = cursor.getColumnIndex(MediaStore.Audio.Media.ARTIST);
+                    int albumIdx = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM);
+                    int durIdx = cursor.getColumnIndex(MediaStore.Audio.Media.DURATION);
+                    int nameIdx = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME);
+
+                    while (cursor.moveToNext()) {
+                        long mediaId = cursor.getLong(idIdx);
+                        Uri contentUri = ContentUris.withAppendedId(
+                            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                            mediaId
+                        );
+                        String fileName = nameIdx >= 0 ? cursor.getString(nameIdx) : "";
+                        if (fileName == null) fileName = "";
+                        String title = titleIdx >= 0 ? cursor.getString(titleIdx) : "";
+                        if (title == null || title.trim().isEmpty()) {
+                            title = stripAudioExtension(fileName);
+                        }
+                        if (title.trim().isEmpty()) title = "Audio " + mediaId;
+
+                        String artist = artistIdx >= 0 ? cursor.getString(artistIdx) : "";
+                        if (artist == null || "<unknown>".equalsIgnoreCase(artist.trim())) artist = "";
+
+                        String albumTitle = albumIdx >= 0 ? cursor.getString(albumIdx) : "";
+                        if (albumTitle == null || "<unknown>".equalsIgnoreCase(albumTitle.trim())) albumTitle = "";
+
+                        long durMs = durIdx >= 0 ? cursor.getLong(durIdx) : 0L;
+                        double durSec = Math.max(0.0, durMs / 1000.0);
+
+                        JSObject item = new JSObject();
+                        item.put("id", "dev_ms_" + mediaId);
+                        item.put("title", title.trim());
+                        item.put("artist", artist.trim());
+                        item.put("albumTitle", albumTitle.trim());
+                        item.put("durationSec", durSec);
+                        item.put("uri", contentUri.toString());
+                        item.put("fileName", fileName);
+                        tracksArr.put(item);
+                    }
+                }
+                JSObject ret = new JSObject();
+                ret.put("granted", true);
+                ret.put("tracks", tracksArr);
+                call.resolve(ret);
+            } catch (Exception ex) {
+                call.reject(ex.getMessage() != null ? ex.getMessage() : "Device audio scan failed");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void pickMultipleAudioFiles(PluginCall call) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("audio/*");
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(call, intent, "handleMultipleAudioPickResult");
+    }
+
+    @ActivityCallback
+    private void handleMultipleAudioPickResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null) {
+            call.reject("Selection cancelled");
+            return;
+        }
+        Intent data = result.getData();
+        List<Uri> uris = new ArrayList<>();
+        ClipData clip = data.getClipData();
+        if (clip != null) {
+            for (int i = 0; i < clip.getItemCount(); i++) {
+                Uri u = clip.getItemAt(i).getUri();
+                if (u != null) uris.add(u);
+            }
+        } else if (data.getData() != null) {
+            uris.add(data.getData());
+        }
+        if (uris.isEmpty()) {
+            call.reject("Selection cancelled");
+            return;
+        }
+
+        workerExecutor.execute(() -> {
+            JSArray tracksArr = new JSArray();
+            for (Uri uri : uris) {
+                try {
+                    getContext().getContentResolver().takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    );
+                } catch (Exception ignored) {
+                }
+
+                String fileName = "audio";
+                try (Cursor cursor = getContext().getContentResolver().query(uri, null, null, null, null)) {
+                    if (cursor != null && cursor.moveToFirst()) {
+                        int nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                        if (nameIdx >= 0 && cursor.getString(nameIdx) != null) {
+                            fileName = cursor.getString(nameIdx);
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+
+                String title = "";
+                String artist = "";
+                String albumTitle = "";
+                double durationSec = 0.0;
+                MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+                try {
+                    mmr.setDataSource(getContext(), uri);
+                    String t = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE);
+                    String a = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST);
+                    String al = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM);
+                    String d = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+                    if (t != null) title = t.trim();
+                    if (a != null) artist = a.trim();
+                    if (al != null) albumTitle = al.trim();
+                    if (d != null) {
+                        durationSec = Math.max(0.0, Long.parseLong(d) / 1000.0);
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    try {
+                        mmr.release();
+                    } catch (Exception ignored) {
+                    }
+                }
+
+                if (title.isEmpty()) {
+                    title = stripAudioExtension(fileName);
+                }
+                if (title.isEmpty()) {
+                    title = "Audio";
+                }
+
+                JSObject obj = new JSObject();
+                obj.put("id", "dev_doc_" + Math.abs(uri.toString().hashCode()) + "_" + UUID.randomUUID().toString().substring(0, 6));
+                obj.put("title", title);
+                obj.put("artist", artist);
+                obj.put("albumTitle", albumTitle);
+                obj.put("durationSec", durationSec);
+                obj.put("uri", uri.toString());
+                obj.put("fileName", fileName);
+                tracksArr.put(obj);
+            }
+
+            JSObject ret = new JSObject();
+            ret.put("tracks", tracksArr);
+            call.resolve(ret);
+        });
     }
 
     @PluginMethod
@@ -1553,58 +1773,85 @@ public class MusakAudioPlugin extends Plugin {
             return;
         }
 
-        List<MediaItem> mediaItems = new ArrayList<>();
-        for (int i = 0; i < items.length(); i++) {
-            try {
-                org.json.JSONObject obj = items.getJSONObject(i);
-                String trackId = obj.getString("trackId");
-                String title = obj.getString("title");
-                String albumTitle = obj.optString("albumTitle", "MUSAK");
-                String artist = obj.optString("artist", "DIMENUVEL");
-                String audioFileName = obj.getString("audioFileName");
-                String artworkId = obj.optString("artworkId", "");
+        workerExecutor.execute(() -> {
+            List<MediaItem> mediaItems = new ArrayList<>();
+            int clampedTarget = Math.max(0, Math.min(startIndex, Math.max(0, items.length() - 1)));
+            for (int i = 0; i < items.length(); i++) {
+                try {
+                    org.json.JSONObject obj = items.getJSONObject(i);
+                    String trackId = obj.getString("trackId");
+                    String title = obj.getString("title");
+                    String albumTitle = obj.optString("albumTitle", "MUSAK");
+                    String artist = obj.optString("artist", "DIMENUVEL");
+                    String audioFileName = obj.optString("audioFileName", "");
+                    String sourceUri = obj.optString("sourceUri", "");
+                    String artworkId = obj.optString("artworkId", "");
 
-                File audioFile = new File(getAudioDir(), audioFileName);
-                MediaMetadata.Builder metaBuilder = new MediaMetadata.Builder()
-                    .setTitle(title)
-                    .setArtist(artist)
-                    .setAlbumTitle(albumTitle);
+                    MediaMetadata.Builder metaBuilder = new MediaMetadata.Builder()
+                        .setTitle(title)
+                        .setArtist(artist)
+                        .setAlbumTitle(albumTitle);
 
-                if (!artworkId.isEmpty()) {
-                    File artFile = new File(getArtworkDir(), artworkId + ".jpg");
-                    if (artFile.exists()) {
-                        metaBuilder.setArtworkUri(Uri.fromFile(artFile));
-                        try {
-                            byte[] artBytes = Mp3Tools.readFileBytes(artFile);
-                            metaBuilder.setArtworkData(artBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
-                        } catch (Exception ignored) {
+                    Uri playbackUri;
+                    if (!sourceUri.isEmpty()) {
+                        playbackUri = Uri.parse(sourceUri);
+                        if (i == clampedTarget && artworkId.isEmpty()) {
+                            MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+                            try {
+                                mmr.setDataSource(getContext(), playbackUri);
+                                byte[] embedded = mmr.getEmbeddedPicture();
+                                if (embedded != null && embedded.length > 0) {
+                                    metaBuilder.setArtworkData(embedded, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
+                                }
+                            } catch (Exception ignored) {
+                            } finally {
+                                try {
+                                    mmr.release();
+                                } catch (Exception ignored) {
+                                }
+                            }
+                        }
+                    } else {
+                        File audioFile = new File(getAudioDir(), audioFileName);
+                        playbackUri = Uri.fromFile(audioFile);
+                    }
+
+                    if (!artworkId.isEmpty()) {
+                        File artFile = new File(getArtworkDir(), artworkId + ".jpg");
+                        if (artFile.exists()) {
+                            metaBuilder.setArtworkUri(Uri.fromFile(artFile));
+                            try {
+                                byte[] artBytes = Mp3Tools.readFileBytes(artFile);
+                                metaBuilder.setArtworkData(artBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
+                            } catch (Exception ignored) {
+                            }
                         }
                     }
+
+                    MediaItem item = new MediaItem.Builder()
+                        .setMediaId(trackId)
+                        .setUri(playbackUri)
+                        .setMediaMetadata(metaBuilder.build())
+                        .build();
+                    mediaItems.add(item);
+                } catch (Exception ignored) {
                 }
+            }
 
-                MediaItem item = new MediaItem.Builder()
-                    .setMediaId(trackId)
-                    .setUri(Uri.fromFile(audioFile))
-                    .setMediaMetadata(metaBuilder.build())
-                    .build();
-                mediaItems.add(item);
-            } catch (Exception ignored) {
-            }
-        }
-
-        ensureMediaController(() -> {
-            if (mediaController == null) {
-                call.reject("MediaController unavailable");
-                return;
-            }
-            int clampedIndex = Math.max(0, Math.min(startIndex, Math.max(0, mediaItems.size() - 1)));
-            mediaController.setMediaItems(mediaItems, clampedIndex, 0L);
-            mediaController.prepare();
-            if (autoPlay) {
-                mediaController.play();
-            }
-            notifyPlaybackChanged();
-            call.resolve();
+            ensureMediaController(() -> {
+                if (mediaController == null) {
+                    call.reject("MediaController unavailable");
+                    return;
+                }
+                int clampedIndex = Math.max(0, Math.min(startIndex, Math.max(0, mediaItems.size() - 1)));
+                mediaController.setMediaItems(mediaItems, clampedIndex, 0L);
+                mediaController.prepare();
+                if (autoPlay) {
+                    mediaController.play();
+                }
+                notifyPlaybackChanged();
+                call.resolve();
+            });
         });
     }
 

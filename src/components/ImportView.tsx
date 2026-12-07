@@ -173,7 +173,7 @@ export function ImportView({
         {busy && progress && (
           <div className="p-4 rounded-xl bg-[#F6F7F9] dark:bg-[#0D0F12] border border-black/8 dark:border-white/8 space-y-3">
             <div className="flex items-center justify-between gap-2 text-xs font-medium">
-              <span className="truncate">{t.importingProgress}</span>
+              <span className="break-words min-w-0 flex-1">{t.importingProgress}</span>
               <span className="font-mono-tabular shrink-0">{progress.percent}%</span>
             </div>
 
@@ -184,8 +184,8 @@ export function ImportView({
               />
             </div>
 
-            <div className="flex items-center justify-between gap-2 text-xs text-[#6B7280] dark:text-[#9CA3AF]">
-              <span className="truncate">{progress.fileName}</span>
+            <div className="flex items-start justify-between gap-2 text-xs text-[#6B7280] dark:text-[#9CA3AF]">
+              <span className="break-all min-w-0 flex-1 leading-snug">{progress.fileName}</span>
               {progress.total > 0 && (
                 <span className="font-mono-tabular shrink-0">
                   {t.importingTrackCounter(progress.current, progress.total)}

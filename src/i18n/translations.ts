@@ -152,6 +152,29 @@ export interface TranslationDictionary {
   notificationsGranted: string;
   notificationsDisabled: string;
   notificationsEnableButton: string;
+  libraryModeAlbums: string;
+  libraryModeDevice: string;
+  deviceSongsTitle: string;
+  deviceSongsSubtitle: string;
+  deviceSearchPlaceholder: string;
+  deviceScanButton: string;
+  deviceRescanButton: string;
+  deviceSelectFilesButton: string;
+  deviceSelectFolderButton: string;
+  deviceScanningLabel: string;
+  devicePermissionTitle: string;
+  devicePermissionBody: string;
+  deviceWebEmptyTitle: string;
+  deviceWebEmptyBody: string;
+  deviceNoSearchResults: string;
+  deviceNoSongsFound: string;
+  deviceSongsCount: (count: number) => string;
+  deviceFilteredCount: (shown: number, total: number) => string;
+  devicePlayAll: string;
+  deviceUnknownArtist: string;
+  deviceAudioSourceBadge: string;
+  clearSearch: string;
+  browseDeviceSongs: string;
 }
 
 const en: TranslationDictionary = {
@@ -324,6 +347,29 @@ const en: TranslationDictionary = {
   notificationsGranted: 'Enabled for background player controls.',
   notificationsDisabled: 'Permission needed to show player controls in the notification bar.',
   notificationsEnableButton: 'Allow Notifications',
+  libraryModeAlbums: 'Albums',
+  libraryModeDevice: 'Device Songs',
+  deviceSongsTitle: 'Device Songs',
+  deviceSongsSubtitle: 'Search and play any song stored on your device without creating an album.',
+  deviceSearchPlaceholder: 'Search songs, artists, or albums…',
+  deviceScanButton: 'Scan Device Music',
+  deviceRescanButton: 'Refresh',
+  deviceSelectFilesButton: 'Select Files',
+  deviceSelectFolderButton: 'Select Folder',
+  deviceScanningLabel: 'Scanning audio on device…',
+  devicePermissionTitle: 'Search and play songs on your device',
+  devicePermissionBody: 'Allow audio access to list songs saved on your phone, or pick audio files directly.',
+  deviceWebEmptyTitle: 'Play songs from your device',
+  deviceWebEmptyBody: 'Select audio files or a music folder to search and play tracks directly without creating an album.',
+  deviceNoSearchResults: 'No songs matched your search.',
+  deviceNoSongsFound: 'No audio songs were found on this device.',
+  deviceSongsCount: (count) => (count === 1 ? '1 song' : `${count} songs`),
+  deviceFilteredCount: (shown, total) => `${shown} of ${total} songs`,
+  devicePlayAll: 'Play All',
+  deviceUnknownArtist: 'Unknown artist',
+  deviceAudioSourceBadge: 'Device audio',
+  clearSearch: 'Clear search',
+  browseDeviceSongs: 'Browse Device Songs',
 };
 
 const ptBR: TranslationDictionary = {
@@ -496,6 +542,29 @@ const ptBR: TranslationDictionary = {
   notificationsGranted: 'Ativadas para os controles na barra de notificações.',
   notificationsDisabled: 'Permissão necessária para exibir o player na barra de notificações.',
   notificationsEnableButton: 'Permitir Notificações',
+  libraryModeAlbums: 'Álbuns',
+  libraryModeDevice: 'Músicas do Aparelho',
+  deviceSongsTitle: 'Músicas do Aparelho',
+  deviceSongsSubtitle: 'Pesquise e toque qualquer música salva no aparelho sem precisar criar um álbum.',
+  deviceSearchPlaceholder: 'Buscar músicas, artistas ou álbuns…',
+  deviceScanButton: 'Buscar Músicas no Aparelho',
+  deviceRescanButton: 'Atualizar',
+  deviceSelectFilesButton: 'Selecionar Arquivos',
+  deviceSelectFolderButton: 'Selecionar Pasta',
+  deviceScanningLabel: 'Buscando músicas no aparelho…',
+  devicePermissionTitle: 'Busque e toque músicas do aparelho',
+  devicePermissionBody: 'Permita o acesso ao áudio para listar as músicas salvas no celular ou escolha arquivos diretamente.',
+  deviceWebEmptyTitle: 'Toque músicas do seu dispositivo',
+  deviceWebEmptyBody: 'Selecione arquivos de áudio ou uma pasta de músicas para buscar e tocar diretamente sem criar álbum.',
+  deviceNoSearchResults: 'Nenhuma música encontrada para esta busca.',
+  deviceNoSongsFound: 'Nenhuma música foi encontrada neste aparelho.',
+  deviceSongsCount: (count) => (count === 1 ? '1 música' : `${count} músicas`),
+  deviceFilteredCount: (shown, total) => `${shown} de ${total} músicas`,
+  devicePlayAll: 'Reproduzir Tudo',
+  deviceUnknownArtist: 'Artista desconhecido',
+  deviceAudioSourceBadge: 'Áudio do aparelho',
+  clearSearch: 'Limpar busca',
+  browseDeviceSongs: 'Ouvir Músicas do Aparelho',
 };
 
 export const translations: Record<Language, TranslationDictionary> = {

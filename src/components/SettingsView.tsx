@@ -120,7 +120,7 @@ export function SettingsView({
                 <button
                   type="button"
                   onClick={onRequestNotifications}
-                  className="min-h-[44px] px-4 py-2 rounded-xl border border-black/12 dark:border-white/12 text-sm font-medium hover:bg-black/5 dark:hover:bg-white/5 transition-colors whitespace-nowrap"
+                  className="min-h-[44px] px-4 py-2 rounded-xl border border-black/12 dark:border-white/12 text-sm font-medium hover:bg-black/5 dark:hover:bg-white/5 transition-colors text-center"
                 >
                   {t.notificationsEnableButton}
                 </button>
@@ -141,9 +141,9 @@ export function SettingsView({
             <button
               type="button"
               onClick={onOpenEqualizer}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-medium flex items-center gap-2 transition-colors whitespace-nowrap"
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-medium flex items-center gap-2 transition-colors"
             >
-              <SlidersHorizontal size={16} />
+              <SlidersHorizontal size={16} className="shrink-0" />
               <span>{t.equalizerTitle}</span>
             </button>
           </div>
@@ -159,9 +159,9 @@ export function SettingsView({
             <button
               type="button"
               onClick={onOpenImport}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-medium flex items-center gap-2 transition-colors whitespace-nowrap"
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-medium flex items-center gap-2 transition-colors"
             >
-              <Upload size={16} />
+              <Upload size={16} className="shrink-0" />
               <span>{t.navImport}</span>
             </button>
           </div>
@@ -177,9 +177,9 @@ export function SettingsView({
             <button
               type="button"
               onClick={onOpenExport}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-medium flex items-center gap-2 transition-colors whitespace-nowrap"
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-medium flex items-center gap-2 transition-colors"
             >
-              <FolderArchive size={16} />
+              <FolderArchive size={16} className="shrink-0" />
               <span>{t.navExport}</span>
             </button>
           </div>

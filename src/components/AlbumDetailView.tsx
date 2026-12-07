@@ -118,7 +118,7 @@ export function AlbumDetailView({
           </div>
 
           {album.description && (
-            <p className="text-sm text-[#4B5563] dark:text-[#D1D5DB] leading-relaxed max-w-2xl">
+            <p className="text-sm text-[#4B5563] dark:text-[#D1D5DB] leading-relaxed max-w-2xl break-words">
               {album.description}
             </p>
           )}
@@ -127,9 +127,9 @@ export function AlbumDetailView({
             <button
               type="button"
               onClick={onAddTrack}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-medium flex items-center gap-2 transition-colors whitespace-nowrap"
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-medium flex items-center gap-2 transition-colors text-center"
             >
-              <Plus size={18} />
+              <Plus size={18} className="shrink-0" />
               <span>{t.addTrack}</span>
             </button>
 
@@ -138,17 +138,17 @@ export function AlbumDetailView({
                 <button
                   type="button"
                   onClick={() => onPlayAlbum(false)}
-                  className="min-h-[44px] px-4 py-2 rounded-xl border border-black/12 dark:border-white/12 text-sm font-medium flex items-center gap-2 hover:bg-black/5 dark:hover:bg-white/5 transition-colors whitespace-nowrap"
+                  className="min-h-[44px] px-4 py-2 rounded-xl border border-black/12 dark:border-white/12 text-sm font-medium flex items-center gap-2 hover:bg-black/5 dark:hover:bg-white/5 transition-colors text-center"
                 >
-                  <Play size={16} />
+                  <Play size={16} className="shrink-0" />
                   <span>{t.playAlbum}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onPlayAlbum(true)}
-                  className="min-h-[44px] px-4 py-2 rounded-xl border border-black/12 dark:border-white/12 text-sm font-medium flex items-center gap-2 hover:bg-black/5 dark:hover:bg-white/5 transition-colors whitespace-nowrap"
+                  className="min-h-[44px] px-4 py-2 rounded-xl border border-black/12 dark:border-white/12 text-sm font-medium flex items-center gap-2 hover:bg-black/5 dark:hover:bg-white/5 transition-colors text-center"
                 >
-                  <Shuffle size={16} />
+                  <Shuffle size={16} className="shrink-0" />
                   <span>{t.shuffleAlbum}</span>
                 </button>
               </>
@@ -182,14 +182,14 @@ export function AlbumDetailView({
             return (
               <div
                 key={track.id}
-                className={`px-3 sm:px-4 py-2.5 flex items-center gap-2 sm:gap-3 transition-colors ${
+                className={`px-3 sm:px-4 py-2.5 flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3 transition-colors ${
                   isCurrent ? 'bg-[#1D4ED8]/6 dark:bg-[#3B82F6]/10' : ''
                 }`}
               >
                 <button
                   type="button"
                   onClick={() => (!track.fileMissing ? onPlayTrack(track) : onEditTrack(track))}
-                  className="flex-1 min-w-0 min-h-[48px] flex items-center gap-3 text-left"
+                  className="w-full sm:flex-1 min-w-0 min-h-[48px] flex items-center gap-3 text-left"
                 >
                   <span
                     className={`w-7 text-center font-mono-tabular text-xs shrink-0 ${
@@ -208,21 +208,21 @@ export function AlbumDetailView({
                     iconSize={16}
                   />
 
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 flex-1 space-y-0.5">
                     <div
-                      className={`text-sm font-medium truncate ${
+                      className={`text-sm font-medium break-words leading-snug ${
                         isCurrent ? 'text-[#1D4ED8] dark:text-[#60A5FA]' : ''
                       }`}
                     >
                       {track.title}
                     </div>
                     {track.fileMissing ? (
-                      <div className="text-xs text-amber-700 dark:text-amber-400 flex items-center gap-1 truncate">
+                      <div className="text-xs text-amber-700 dark:text-amber-400 flex items-center gap-1 break-words leading-snug">
                         <AlertTriangle size={12} className="shrink-0" />
                         <span>{t.fileMissingLabel}</span>
                       </div>
                     ) : (
-                      <div className="text-xs text-[#6B7280] dark:text-[#9CA3AF] font-mono-tabular truncate">
+                      <div className="text-xs text-[#6B7280] dark:text-[#9CA3AF] font-mono-tabular break-words leading-snug">
                         {formatDuration(track.durationSec)} · {track.bitrateKbps} kbps
                         {isCurrent && isPlaying ? ` · ${t.nowPlaying}` : ''}
                       </div>
@@ -231,7 +231,7 @@ export function AlbumDetailView({
                 </button>
 
                 {/* Manual Track Ordering & Actions */}
-                <div className="flex items-center shrink-0">
+                <div className="flex flex-wrap items-center justify-end sm:justify-normal shrink-0">
                   <button
                     type="button"
                     onClick={() => onOpenLyrics(track)}

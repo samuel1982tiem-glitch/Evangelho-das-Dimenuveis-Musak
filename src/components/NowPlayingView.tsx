@@ -14,7 +14,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type { TranslationDictionary } from '../i18n/translations';
-import type { Album, PlaybackState, Track } from '../types/musak';
+import type { PlaybackState, PlayerDisplayTrack, Track } from '../types/musak';
 import { ArtworkBox } from './ArtworkBox';
 
 export function formatDuration(seconds: number): string {
@@ -26,8 +26,7 @@ export function formatDuration(seconds: number): string {
 }
 
 interface MiniPlayerBarProps {
-  track: Track | null;
-  album: Album | null;
+  track: PlayerDisplayTrack | null;
   state: PlaybackState;
   t: TranslationDictionary;
   onTogglePlay: () => void;
@@ -38,7 +37,6 @@ interface MiniPlayerBarProps {
 
 export function MiniPlayerBar({
   track,
-  album,
   state,
   t,
   onTogglePlay,
@@ -52,7 +50,9 @@ export function MiniPlayerBar({
     state.durationSec > 0
       ? Math.min(100, Math.max(0, (state.currentTimeSec / state.durationSec) * 100))
       : 0;
-  const artworkId = track.artworkId || album?.artworkId;
+  const subline = [track.artist || t.deviceUnknownArtist, track.albumTitle]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <div className="bg-white/95 dark:bg-[#16191F]/95 backdrop-blur-md border-t border-black/10 dark:border-white/10">
@@ -62,22 +62,23 @@ export function MiniPlayerBar({
           style={{ width: `${progressPct}%` }}
         />
       </div>
-      <div className="max-w-5xl mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2">
+      <div className="max-w-5xl mx-auto px-3 sm:px-4 min-h-[56px] py-1.5 flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={onOpenExpanded}
           className="flex items-center gap-3 min-w-0 flex-1 text-left min-h-[44px]"
         >
           <ArtworkBox
-            artworkId={artworkId}
+            artworkId={track.artworkId}
+            directSrc={track.artworkDataUrl}
             alt={track.title}
             className="w-10 h-10 rounded-lg"
             iconSize={18}
           />
-          <div className="min-w-0 flex-1">
-            <div className="text-sm font-medium truncate">{track.title}</div>
-            <div className="text-xs text-[#6B7280] dark:text-[#9CA3AF] truncate">
-              {album?.title || t.artistLabel}
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="text-sm font-medium break-words leading-snug">{track.title}</div>
+            <div className="text-xs text-[#6B7280] dark:text-[#9CA3AF] break-words leading-snug">
+              {subline}
             </div>
           </div>
         </button>
@@ -116,8 +117,7 @@ export function MiniPlayerBar({
 
 interface FullPlayerModalProps {
   isOpen: boolean;
-  track: Track | null;
-  album: Album | null;
+  track: PlayerDisplayTrack | null;
   state: PlaybackState;
   positionIndex: number;
   queueLength: number;
@@ -139,7 +139,6 @@ interface FullPlayerModalProps {
 export function FullPlayerModal({
   isOpen,
   track,
-  album,
   state,
   positionIndex,
   queueLength,
@@ -159,9 +158,15 @@ export function FullPlayerModal({
 }: FullPlayerModalProps) {
   if (!isOpen || !track) return null;
 
-  const artworkId = track.artworkId || album?.artworkId;
   const maxDuration = state.durationSec > 0 ? state.durationSec : track.durationSec || 1;
   const currentTime = Math.min(state.currentTimeSec, maxDuration);
+  const metaLine = [
+    track.artist || t.deviceUnknownArtist,
+    track.albumTitle || (track.isDeviceTrack ? '' : 'MUSAK'),
+    track.bitrateLabel || (track.isDeviceTrack ? t.deviceAudioSourceBadge : undefined),
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <div
@@ -206,14 +211,16 @@ export function FullPlayerModal({
             >
               <SlidersHorizontal size={19} />
             </button>
-            <button
-              type="button"
-              onClick={() => onOpenLyrics(track)}
-              aria-label={t.viewLyrics}
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
-            >
-              <FileText size={20} />
-            </button>
+            {track.sourceTrack && (
+              <button
+                type="button"
+                onClick={() => onOpenLyrics(track.sourceTrack!)}
+                aria-label={t.viewLyrics}
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+              >
+                <FileText size={20} />
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -221,7 +228,8 @@ export function FullPlayerModal({
       <main className="flex-1 overflow-y-auto px-6 pb-8 pb-safe flex flex-col justify-between max-w-xl w-full mx-auto">
         <div className="my-auto py-4 flex flex-col items-center">
           <ArtworkBox
-            artworkId={artworkId}
+            artworkId={track.artworkId}
+            directSrc={track.artworkDataUrl}
             alt={track.title}
             className="w-full max-w-[320px] aspect-square rounded-2xl shadow-md"
             iconSize={56}
@@ -230,11 +238,11 @@ export function FullPlayerModal({
 
         <div className="space-y-6">
           <div className="space-y-1">
-            <h2 className="text-xl sm:text-2xl font-semibold tracking-tight truncate">
+            <h2 className="text-xl sm:text-2xl font-semibold tracking-tight break-words leading-snug">
               {track.title}
             </h2>
-            <p className="text-sm text-[#6B7280] dark:text-[#9CA3AF] truncate">
-              {t.artistLabel} · {album?.title || 'MUSAK'} · {track.bitrateKbps} kbps MP3
+            <p className="text-sm text-[#6B7280] dark:text-[#9CA3AF] break-words leading-snug">
+              {metaLine}
             </p>
           </div>
 

@@ -93,3 +93,27 @@ export interface EqualizerSettings {
   bands: [number, number, number, number, number];
 }
 
+export interface DeviceTrack {
+  id: string;
+  title: string;
+  artist: string;
+  albumTitle: string;
+  durationSec: number;
+  uri?: string;
+  file?: File;
+  artworkDataUrl?: string;
+  fileName?: string;
+}
+
+export interface PlayerDisplayTrack {
+  id: string;
+  title: string;
+  artist: string;
+  albumTitle: string;
+  durationSec: number;
+  bitrateLabel?: string;
+  artworkId?: string;
+  artworkDataUrl?: string;
+  sourceTrack?: Track;
+  isDeviceTrack: boolean;
+}

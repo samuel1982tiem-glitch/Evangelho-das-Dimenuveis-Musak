@@ -31,14 +31,14 @@ export function LyricsModal({
       aria-labelledby="lyrics-track-title"
     >
       <header className="pt-safe shrink-0 border-b border-black/8 dark:border-white/8 bg-white/90 dark:bg-[#14171C]/90 backdrop-blur-md">
-        <div className="max-w-3xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="max-w-3xl mx-auto px-4 min-h-[56px] py-2 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
             <ArtworkBox artworkId={artworkId} alt={track.title} className="w-9 h-9 rounded-lg" iconSize={16} />
-            <div className="min-w-0">
-              <h2 id="lyrics-track-title" className="text-sm font-semibold truncate">
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <h2 id="lyrics-track-title" className="text-sm font-semibold break-words leading-snug">
                 {track.title}
               </h2>
-              <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] truncate">
+              <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] break-words leading-snug">
                 {t.artistLabel} · {album?.title}
               </p>
             </div>
@@ -72,7 +72,7 @@ export function LyricsModal({
       <main className="flex-1 overflow-y-auto px-5 py-8 pb-safe">
         <div className="max-w-2xl mx-auto">
           {hasLyrics ? (
-            <div className="text-base sm:text-lg leading-relaxed whitespace-pre-wrap font-normal tracking-normal text-[#111318] dark:text-[#E5E7EB]">
+            <div className="text-base sm:text-lg leading-relaxed whitespace-pre-wrap break-words font-normal tracking-normal text-[#111318] dark:text-[#E5E7EB]">
               {track.lyrics}
             </div>
           ) : (

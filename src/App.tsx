@@ -1,14 +1,23 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Disc3,
   Library,
   Moon,
+  Music,
   Plus,
   Settings,
   Sun,
 } from 'lucide-react';
 import { MusakLogo } from './components/MusakLogo';
 import { detectDefaultLanguage, translations } from './i18n/translations';
-import type { Album, EqualizerSettings, Language, ThemeMode, Track } from './types/musak';
+import type {
+  Album,
+  DeviceTrack,
+  EqualizerSettings,
+  Language,
+  ThemeMode,
+  Track,
+} from './types/musak';
 import {
   deleteAlbumAndTracks,
   deleteTrackRecordAndFiles,
@@ -37,10 +46,41 @@ import { ExportView } from './components/ExportView';
 import { ImportView } from './components/ImportView';
 import { EqualizerModal, EqualizerView } from './components/EqualizerView';
 import { SettingsView } from './components/SettingsView';
+import { DeviceMusicView } from './components/DeviceMusicView';
 import { ConfirmDialog } from './components/ConfirmDialog';
+import { parseId3v2Tags } from './lib/id3';
 import { isAndroidNative, MusakNative } from './lib/nativeBridge';
 
 type ActiveTab = 'library' | 'settings';
+type LibraryMode = 'albums' | 'device';
+
+async function readWebAudioDuration(file: File): Promise<number> {
+  return new Promise((resolve) => {
+    const audio = document.createElement('audio');
+    const url = URL.createObjectURL(file);
+    const cleanup = () => {
+      audio.removeAttribute('src');
+      URL.revokeObjectURL(url);
+    };
+    const timer = window.setTimeout(() => {
+      cleanup();
+      resolve(0);
+    }, 2500);
+    audio.preload = 'metadata';
+    audio.onloadedmetadata = () => {
+      window.clearTimeout(timer);
+      const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
+      cleanup();
+      resolve(dur);
+    };
+    audio.onerror = () => {
+      window.clearTimeout(timer);
+      cleanup();
+      resolve(0);
+    };
+    audio.src = url;
+  });
+}
 
 export default function App() {
   const [ready, setReady] = useState(false);
@@ -52,12 +92,20 @@ export default function App() {
   const [albums, setAlbums] = useState<Album[]>([]);
   const [tracks, setTracks] = useState<Track[]>([]);
   const [activeTab, setActiveTab] = useState<ActiveTab>('library');
+  const [libraryMode, setLibraryMode] = useState<LibraryMode>('albums');
   const [settingsSubView, setSettingsSubView] = useState<'main' | 'export' | 'import' | 'equalizer'>('main');
   const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
   const [equalizer, setEqualizer] = useState<EqualizerSettings>(() => ({
     ...DEFAULT_EQUALIZER_SETTINGS,
     bands: [...DEFAULT_EQUALIZER_SETTINGS.bands],
   }));
+
+  // Device Music State (standalone player without creating albums)
+  const [deviceTracks, setDeviceTracks] = useState<DeviceTrack[]>([]);
+  const [deviceScanning, setDeviceScanning] = useState(false);
+  const [devicePermissionGranted, setDevicePermissionGranted] = useState<boolean | null>(null);
+  const [deviceScanError, setDeviceScanError] = useState<string | null>(null);
+  const deviceArtworkUrlsRef = useRef<string[]>([]);
 
   // Modals
   const [albumModalOpen, setAlbumModalOpen] = useState(false);
@@ -111,11 +159,20 @@ export default function App() {
             if (mounted) setNotificationsGranted(res.granted);
           })
           .catch(() => undefined);
+        MusakNative.checkDeviceAudioPermission()
+          .then((res) => {
+            if (mounted) setDevicePermissionGranted(res.granted);
+          })
+          .catch(() => undefined);
       }
     }
     void init();
     return () => {
       mounted = false;
+      for (const u of deviceArtworkUrlsRef.current) {
+        URL.revokeObjectURL(u);
+      }
+      deviceArtworkUrlsRef.current = [];
     };
   }, [applyThemeClass]);
 
@@ -135,13 +192,13 @@ export default function App() {
     await saveEqualizerPreference(nextEq);
   }, []);
 
-  const player = useMusakPlayer(albums, tracks, equalizer);
+  const player = useMusakPlayer(albums, tracks, equalizer, deviceTracks);
 
   useEffect(() => {
-    if (!player.currentTrack && playerExpanded) {
+    if (!player.currentDisplayTrack && playerExpanded) {
       setPlayerExpanded(false);
     }
-  }, [player.currentTrack, playerExpanded]);
+  }, [player.currentDisplayTrack, playerExpanded]);
 
   const selectedAlbum = useMemo(
     () => albums.find((a) => a.id === selectedAlbumId) ?? null,
@@ -270,6 +327,157 @@ export default function App() {
     setNotificationsGranted(res.granted);
   };
 
+  const handleScanDeviceAudio = useCallback(async () => {
+    if (!isAndroidNative()) return;
+    setDeviceScanError(null);
+    setDeviceScanning(true);
+    try {
+      const res = await MusakNative.scanDeviceAudio();
+      setDevicePermissionGranted(res.granted);
+      if (res.granted) {
+        setDeviceTracks((prev) => {
+          const pickedDocs = prev.filter((item) => item.id.startsWith('dev_doc_'));
+          const scanned: DeviceTrack[] = res.tracks.map((item) => ({
+            id: item.id,
+            title: item.title,
+            artist: item.artist,
+            albumTitle: item.albumTitle,
+            durationSec: item.durationSec,
+            uri: item.uri,
+            fileName: item.fileName,
+          }));
+          const seenUris = new Set(scanned.map((s) => s.uri));
+          const extra = pickedDocs.filter((p) => !p.uri || !seenUris.has(p.uri));
+          return [...scanned, ...extra];
+        });
+      }
+    } catch (err) {
+      setDeviceScanError(err instanceof Error ? err.message : 'Scan failed');
+    } finally {
+      setDeviceScanning(false);
+    }
+  }, []);
+
+  const handlePickDeviceAudioFiles = useCallback(async () => {
+    if (!isAndroidNative()) return;
+    setDeviceScanError(null);
+    try {
+      const res = await MusakNative.pickMultipleAudioFiles();
+      if (res.tracks.length > 0) {
+        setDeviceTracks((prev) => {
+          const seenUris = new Set(prev.map((x) => x.uri).filter(Boolean));
+          const added: DeviceTrack[] = [];
+          for (const item of res.tracks) {
+            if (seenUris.has(item.uri)) continue;
+            seenUris.add(item.uri);
+            added.push({
+              id: item.id,
+              title: item.title,
+              artist: item.artist,
+              albumTitle: item.albumTitle,
+              durationSec: item.durationSec,
+              uri: item.uri,
+              fileName: item.fileName,
+            });
+          }
+          return [...prev, ...added];
+        });
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (!msg.toLowerCase().includes('cancel')) {
+        setDeviceScanError(msg || 'Selection failed');
+      }
+    }
+  }, []);
+
+  const handleWebDeviceFilesSelected = useCallback(async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    setDeviceScanError(null);
+    setDeviceScanning(true);
+    try {
+      const audioFiles = Array.from(fileList).filter((file) => {
+        const lower = file.name.toLowerCase();
+        return (
+          file.type.startsWith('audio/') ||
+          /\.(mp3|m4a|wav|aac|flac|ogg|opus)$/i.test(lower)
+        );
+      });
+
+      const parsedTracks: DeviceTrack[] = [];
+      for (const file of audioFiles) {
+        let title = file.name.replace(/\.[^/.]+$/, '');
+        let artist = '';
+        let albumTitle = '';
+        let artworkDataUrl: string | undefined;
+
+        if (file.name.toLowerCase().endsWith('.mp3')) {
+          try {
+            const headBuf = await file.slice(0, 512 * 1024).arrayBuffer();
+            const tags = parseId3v2Tags(new Uint8Array(headBuf));
+            if (tags.title) title = tags.title;
+            if (tags.artist) artist = tags.artist;
+            if (tags.album) albumTitle = tags.album;
+            if (tags.coverArtBytes && tags.coverArtBytes.length > 0) {
+              const artBlob = new Blob([tags.coverArtBytes.slice().buffer], {
+                type: tags.coverMime || 'image/jpeg',
+              });
+              const objUrl = URL.createObjectURL(artBlob);
+              deviceArtworkUrlsRef.current.push(objUrl);
+              artworkDataUrl = objUrl;
+            }
+          } catch {
+            // Fall back to filename
+          }
+        }
+
+        const durationSec = await readWebAudioDuration(file);
+        parsedTracks.push({
+          id: `dev_web_${file.name}_${file.size}_${crypto.randomUUID().slice(0, 6)}`,
+          title,
+          artist,
+          albumTitle,
+          durationSec,
+          file,
+          artworkDataUrl,
+          fileName: file.name,
+        });
+      }
+
+      if (parsedTracks.length > 0) {
+        setDeviceTracks((prev) => {
+          const existingKeys = new Set(prev.map((x) => `${x.fileName}:${x.file?.size ?? 0}`));
+          const unique = parsedTracks.filter(
+            (nt) => !existingKeys.has(`${nt.fileName}:${nt.file?.size ?? 0}`)
+          );
+          return [...prev, ...unique].sort((a, b) => a.title.localeCompare(b.title));
+        });
+      }
+    } finally {
+      setDeviceScanning(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (
+      activeTab === 'library' &&
+      libraryMode === 'device' &&
+      isAndroidNative() &&
+      devicePermissionGranted === true &&
+      deviceTracks.length === 0 &&
+      !deviceScanning
+    ) {
+      void handleScanDeviceAudio();
+    }
+  }, [
+    activeTab,
+    libraryMode,
+    devicePermissionGranted,
+    deviceTracks.length,
+    deviceScanning,
+    handleScanDeviceAudio,
+  ]);
+
   const lyricsAlbum = useMemo(
     () => (lyricsTrack ? albums.find((a) => a.id === lyricsTrack.albumId) ?? null : null),
     [lyricsTrack, albums]
@@ -381,7 +589,7 @@ export default function App() {
       {/* Main Content */}
       <main
         className={`flex-1 w-full max-w-5xl mx-auto px-4 py-6 ${
-          player.currentTrack ? 'pb-36 md:pb-24' : 'pb-24 md:pb-12'
+          player.currentDisplayTrack ? 'pb-40 md:pb-24' : 'pb-24 md:pb-12'
         }`}
       >
         {activeTab === 'library' && (
@@ -427,35 +635,109 @@ export default function App() {
                 }}
                 onOpenLyrics={(tr) => setLyricsTrack(tr)}
               />
-            ) : albums.length === 0 ? (
-              /* Clean, empty first-launch screen */
-              <div className="min-h-[60vh] flex flex-col items-center justify-center text-center px-4">
-                <div className="max-w-md space-y-4">
-                  <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
-                    {t.emptyLibraryTitle}
-                  </h1>
-                  <p className="text-sm text-[#6B7280] dark:text-[#9CA3AF] leading-relaxed">
-                    {t.emptyLibraryBody}
-                  </p>
-                  <div className="pt-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingAlbum(null);
-                        setAlbumModalOpen(true);
-                      }}
-                      className="min-h-[48px] px-6 py-3 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-medium inline-flex items-center gap-2 transition-colors"
-                    >
-                      <Plus size={18} />
-                      <span>{t.createAlbum}</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
             ) : (
-              /* Album Library Grid */
               <div className="space-y-6">
-                <div className="flex items-center justify-between gap-4">
+                {/* Main Page Mode Switcher: Albums (DIMENUVEL) vs Device Songs */}
+                <div
+                  className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-black/5 dark:bg-white/6 max-w-md"
+                  role="tablist"
+                  aria-label={t.navLibrary}
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={libraryMode === 'albums'}
+                    onClick={() => setLibraryMode('albums')}
+                    className={`min-h-[44px] px-3 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-2 transition-colors ${
+                      libraryMode === 'albums'
+                        ? 'bg-white dark:bg-[#16191F] text-[#111318] dark:text-[#F2F4F7] shadow-xs'
+                        : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#111318] dark:hover:text-[#F2F4F7]'
+                    }`}
+                  >
+                    <Disc3 size={16} className="shrink-0" />
+                    <span>{t.libraryModeAlbums}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={libraryMode === 'device'}
+                    onClick={() => setLibraryMode('device')}
+                    className={`min-h-[44px] px-3 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-2 transition-colors ${
+                      libraryMode === 'device'
+                        ? 'bg-white dark:bg-[#16191F] text-[#111318] dark:text-[#F2F4F7] shadow-xs'
+                        : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#111318] dark:hover:text-[#F2F4F7]'
+                    }`}
+                  >
+                    <Music size={16} className="shrink-0" />
+                    <span>{t.libraryModeDevice}</span>
+                  </button>
+                </div>
+
+                {libraryMode === 'device' ? (
+                  <DeviceMusicView
+                    deviceTracks={deviceTracks}
+                    scanning={deviceScanning}
+                    permissionGranted={devicePermissionGranted}
+                    activeTrackId={player.state.currentTrackId}
+                    isPlaying={player.state.isPlaying}
+                    errorMsg={deviceScanError}
+                    t={t}
+                    onScanDevice={() => void handleScanDeviceAudio()}
+                    onPickDeviceFiles={() => void handlePickDeviceAudioFiles()}
+                    onWebFilesSelected={(files) => void handleWebDeviceFilesSelected(files)}
+                    onPlayTrack={(tr, list) =>
+                      void player.playDeviceQueue(
+                        list.map((x) => x.id),
+                        tr.id
+                      )
+                    }
+                    onPlayAll={(list, shuffle) => {
+                      if (list.length > 0) {
+                        void player.playDeviceQueue(
+                          list.map((x) => x.id),
+                          list[0].id,
+                          shuffle
+                        );
+                      }
+                    }}
+                  />
+                ) : albums.length === 0 ? (
+                  /* Clean, empty first-launch screen */
+                  <div className="min-h-[52vh] flex flex-col items-center justify-center text-center px-4">
+                    <div className="max-w-md space-y-4">
+                      <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
+                        {t.emptyLibraryTitle}
+                      </h1>
+                      <p className="text-sm text-[#6B7280] dark:text-[#9CA3AF] leading-relaxed">
+                        {t.emptyLibraryBody}
+                      </p>
+                      <div className="pt-2 flex flex-wrap items-center justify-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingAlbum(null);
+                            setAlbumModalOpen(true);
+                          }}
+                          className="min-h-[48px] px-6 py-3 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-medium inline-flex items-center gap-2 transition-colors"
+                        >
+                          <Plus size={18} />
+                          <span>{t.createAlbum}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLibraryMode('device')}
+                          className="min-h-[48px] px-5 py-3 rounded-xl border border-black/12 dark:border-white/12 text-sm font-medium inline-flex items-center gap-2 hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                        >
+                          <Music size={18} />
+                          <span>{t.browseDeviceSongs}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  /* Album Library Grid */
+                  <div className="space-y-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
                       {t.artistLabel}
@@ -471,7 +753,7 @@ export default function App() {
                       setEditingAlbum(null);
                       setAlbumModalOpen(true);
                     }}
-                    className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-medium flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-medium flex items-center gap-2 transition-colors shrink-0"
                   >
                     <Plus size={18} />
                     <span>{t.createAlbum}</span>
@@ -496,7 +778,7 @@ export default function App() {
                         key={album.id}
                         type="button"
                         onClick={() => setSelectedAlbumId(album.id)}
-                        className="group text-left p-4 rounded-2xl bg-white dark:bg-[#16191F] border border-black/8 dark:border-white/8 hover:border-black/20 dark:hover:border-white/20 transition-colors flex items-center sm:flex-col sm:items-stretch gap-4"
+                        className="group text-left p-4 rounded-2xl bg-white dark:bg-[#16191F] border border-black/8 dark:border-white/8 hover:border-black/20 dark:hover:border-white/20 transition-colors flex items-start sm:flex-col sm:items-stretch gap-4"
                       >
                         <ArtworkBox
                           artworkId={album.artworkId}
@@ -505,10 +787,10 @@ export default function App() {
                           iconSize={32}
                         />
                         <div className="min-w-0 flex-1 space-y-1">
-                          <h2 className="text-base font-semibold tracking-tight truncate">
+                          <h2 className="text-base font-semibold tracking-tight break-words leading-snug">
                             {album.title}
                           </h2>
-                          <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] truncate">
+                          <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] break-words leading-snug">
                             {meta}
                           </p>
                         </div>
@@ -516,6 +798,8 @@ export default function App() {
                     );
                   })}
                 </div>
+              </div>
+                )}
               </div>
             )}
           </>
@@ -582,8 +866,7 @@ export default function App() {
       {/* Fixed Bottom Mini-Player & Mobile Navigation */}
       <div className="fixed bottom-0 left-0 right-0 z-40 pb-safe">
         <MiniPlayerBar
-          track={player.currentTrack}
-          album={player.currentAlbum}
+          track={player.currentDisplayTrack}
           state={player.state}
           t={t}
           onTogglePlay={() => void player.togglePlayPause()}
@@ -655,8 +938,7 @@ export default function App() {
 
       <FullPlayerModal
         isOpen={playerExpanded}
-        track={player.currentTrack}
-        album={player.currentAlbum}
+        track={player.currentDisplayTrack}
         state={player.state}
         positionIndex={player.currentPositionIndex}
         queueLength={player.activeQueue.length}

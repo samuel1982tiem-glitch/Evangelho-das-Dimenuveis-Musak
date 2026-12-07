@@ -56,8 +56,19 @@ export interface NativeQueueItem {
   albumTitle: string;
   artist: string;
   audioFileName: string;
+  sourceUri?: string;
   artworkId?: string;
   durationSec: number;
+}
+
+export interface NativeDeviceTrack {
+  id: string;
+  title: string;
+  artist: string;
+  albumTitle: string;
+  durationSec: number;
+  uri: string;
+  fileName: string;
 }
 
 export interface MusakNativePlugin {
@@ -109,6 +120,9 @@ export interface MusakNativePlugin {
   setRepeatMode(options: { repeatMode: RepeatMode }): Promise<void>;
   setEqualizer(options: { enabled: boolean; bands: number[] }): Promise<void>;
   getPlaybackState(): Promise<NativePlaybackState>;
+  checkDeviceAudioPermission(): Promise<{ granted: boolean }>;
+  scanDeviceAudio(): Promise<{ granted: boolean; tracks: NativeDeviceTrack[] }>;
+  pickMultipleAudioFiles(): Promise<{ tracks: NativeDeviceTrack[] }>;
   pickZipFile(): Promise<NativePickedZip>;
   importLibraryZip(options: { jobId: string; sourceUri: string }): Promise<NativeZipImportResult>;
   cancelZipImport(options: { jobId: string }): Promise<void>;

@@ -366,15 +366,15 @@ export function TrackFormModal({
               className="w-full min-h-[48px] px-4 py-2.5 rounded-xl border border-dashed border-black/20 dark:border-white/20 hover:border-[#1D4ED8] dark:hover:border-[#3B82F6] flex items-center gap-3 text-left transition-colors disabled:opacity-50"
             >
               <FileAudio size={20} className="text-[#1D4ED8] dark:text-[#60A5FA] shrink-0" />
-              <div className="min-w-0 flex-1">
-                <div className="text-sm font-medium truncate">
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="text-sm font-medium break-all leading-snug">
                   {pickedAudio
                     ? pickedAudio.name
                     : track
                       ? `${track.audioFileName} (${t.bitrateBadge})`
                       : t.chooseAudioFile}
                 </div>
-                <div className="text-xs text-[#6B7280] dark:text-[#9CA3AF] truncate">
+                <div className="text-xs text-[#6B7280] dark:text-[#9CA3AF] break-words leading-snug">
                   {t.supportedFormatsHint}
                 </div>
               </div>

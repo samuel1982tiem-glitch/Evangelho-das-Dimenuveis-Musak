@@ -203,10 +203,10 @@ export function ExportView({ albums, tracks, t, onBack }: ExportViewProps) {
                             >
                               {checked && <Check size={14} />}
                             </span>
-                            <span className="font-mono-tabular text-xs text-[#6B7280] dark:text-[#9CA3AF] w-6">
+                            <span className="font-mono-tabular text-xs text-[#6B7280] dark:text-[#9CA3AF] w-6 shrink-0">
                               {String(tr.trackNumber).padStart(2, '0')}
                             </span>
-                            <span className="text-sm truncate flex-1">{tr.title}</span>
+                            <span className="text-sm break-words leading-snug flex-1">{tr.title}</span>
                           </button>
                         );
                       })}
