@@ -1,0 +1,76 @@
+export type Language = 'en' | 'pt-BR';
+
+export type ThemeMode = 'light' | 'dark';
+
+export type RepeatMode = 'off' | 'all' | 'one';
+
+export type SourceAudioFormat = 'mp3' | 'm4a' | 'wav';
+
+export interface Album {
+  id: string;
+  title: string;
+  releaseYear?: string;
+  genre?: string;
+  artworkId?: string;
+  description?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Track {
+  id: string;
+  albumId: string;
+  title: string;
+  trackNumber: number;
+  audioFileName: string;
+  durationSec: number;
+  bitrateKbps: number;
+  sampleRateHz: number;
+  channels: number;
+  sourceFormat: SourceAudioFormat;
+  reencoded: boolean;
+  fileSizeBytes: number;
+  artworkId?: string;
+  lyrics?: string;
+  description?: string;
+  createdAt: number;
+  updatedAt: number;
+  fileMissing?: boolean;
+}
+
+export type ConversionStage =
+  | 'reading'
+  | 'inspecting'
+  | 'decoding'
+  | 'encoding'
+  | 'tagging'
+  | 'verifying'
+  | 'saving';
+
+export interface ConversionProgress {
+  stage: ConversionStage;
+  percent: number;
+  detail?: string;
+}
+
+export interface PickedAudioSource {
+  kind: 'web' | 'android';
+  name: string;
+  size: number;
+  mimeType: string;
+  format: SourceAudioFormat;
+  file?: File;
+  uri?: string;
+}
+
+export interface PlaybackState {
+  currentTrackId: string | null;
+  currentAlbumId: string | null;
+  queueTrackIds: string[];
+  isPlaying: boolean;
+  currentTimeSec: number;
+  durationSec: number;
+  volume: number;
+  shuffle: boolean;
+  repeatMode: RepeatMode;
+}

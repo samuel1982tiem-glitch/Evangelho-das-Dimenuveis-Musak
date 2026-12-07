@@ -1,0 +1,3 @@
+-dontwarn javax.sound.sampled.**
+-keep class de.sciss.jump3r.** { *; }
+-keep class com.dimenuvel.musak.** { *; }

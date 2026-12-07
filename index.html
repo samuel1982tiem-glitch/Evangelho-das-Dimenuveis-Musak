@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>MUSAK</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="description" content="Offline music player and personal library manager dedicated to the DIMENUVEL discography." />
+    <meta property="og:title" content="MUSAK" />
+    <meta property="og:description" content="Offline music player and personal library manager dedicated to the DIMENUVEL discography." />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#0F1115" />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('musak_theme');
+          if (t === 'dark' || (!t && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-[#F6F7F9] text-[#111318] dark:bg-[#0D0F12] dark:text-[#F2F4F7] antialiased selection:bg-[#1E40AF] selection:text-white">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+

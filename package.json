@@ -1,0 +1,39 @@
+{
+  "name": "musak",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port=3000 --host=0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview",
+    "clean": "rm -rf dist",
+    "lint": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "cap:sync": "npx cap sync android"
+  },
+  "dependencies": {
+    "@breezystack/lamejs": "1.2.7",
+    "@capacitor/android": "7.2.0",
+    "@capacitor/core": "7.2.0",
+    "@capacitor/filesystem": "7.1.0",
+    "@capacitor/preferences": "7.0.1",
+    "@capacitor/share": "7.0.1",
+    "@tailwindcss/vite": "4.3.5",
+    "@vitejs/plugin-react": "6.3.1",
+    "jszip": "3.10.2",
+    "lucide-react": "0.546.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vite": "8.4.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "7.2.0",
+    "@types/node": "22.20.7",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "autoprefixer": "10.7.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.0.2"
+  }
+}

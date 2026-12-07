@@ -1,0 +1,37 @@
+# Dependencies and lockfile caches
+node_modules/
+.pnpm-store/
+
+# Production static build output
+dist/
+out/
+
+# Capacitor generated web assets (recreated during cap sync)
+android/app/src/main/assets/public/
+android/capacitor-cordova-android-plugins/
+
+# Gradle & Android build caches / intermediates
+.gradle/
+android/.gradle/
+android/build/
+android/app/build/
+android/**/build/
+android/.idea/
+android/local.properties
+*.iml
+
+# Compiled APKs / AABs / keystores
+*.apk
+*.aab
+*.ap_
+*.dex
+*.jks
+*.keystore
+
+# Logs & OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.env
+.env.local

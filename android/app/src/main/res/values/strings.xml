@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">MUSAK</string>
+    <string name="title_activity_main">MUSAK</string>
+    <string name="package_name">com.dimenuvel.musak</string>
+    <string name="custom_url_scheme">com.dimenuvel.musak</string>
+    <string name="notification_channel_name">MUSAK Audio Playback</string>
+</resources>

@@ -1,0 +1,489 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Album, PlaybackState, RepeatMode, Track } from '../types/musak';
+import { isAndroidNative, MusakNative } from '../lib/nativeBridge';
+import { readArtworkDataUrl, readAudioPlaybackUrl } from '../lib/storage';
+
+const INITIAL_STATE: PlaybackState = {
+  currentTrackId: null,
+  currentAlbumId: null,
+  queueTrackIds: [],
+  isPlaying: false,
+  currentTimeSec: 0,
+  durationSec: 0,
+  volume: 1,
+  shuffle: false,
+  repeatMode: 'off',
+};
+
+export function useMusakPlayer(albums: Album[], tracks: Track[]) {
+  const [state, setState] = useState<PlaybackState>(INITIAL_STATE);
+  const [shuffledOrder, setShuffledOrder] = useState<string[]>([]);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const activeObjectUrlRef = useRef<string | null>(null);
+  const stateRef = useRef<PlaybackState>(state);
+  const tracksRef = useRef<Track[]>(tracks);
+  const albumsRef = useRef<Album[]>(albums);
+  const shuffledOrderRef = useRef<string[]>(shuffledOrder);
+
+  stateRef.current = state;
+  tracksRef.current = tracks;
+  albumsRef.current = albums;
+  shuffledOrderRef.current = shuffledOrder;
+
+  const trackById = useMemo(() => {
+    const map = new Map<string, Track>();
+    for (const t of tracks) map.set(t.id, t);
+    return map;
+  }, [tracks]);
+
+  const albumById = useMemo(() => {
+    const map = new Map<string, Album>();
+    for (const a of albums) map.set(a.id, a);
+    return map;
+  }, [albums]);
+
+  const activeQueue = useMemo(() => {
+    return state.shuffle && shuffledOrder.length > 0 ? shuffledOrder : state.queueTrackIds;
+  }, [state.shuffle, shuffledOrder, state.queueTrackIds]);
+
+  const currentTrack = state.currentTrackId ? trackById.get(state.currentTrackId) ?? null : null;
+  const currentAlbum = currentTrack ? albumById.get(currentTrack.albumId) ?? null : null;
+  const currentPositionIndex = state.currentTrackId
+    ? activeQueue.indexOf(state.currentTrackId)
+    : -1;
+
+  const loadWebAudioTrack = useCallback(
+    async (track: Track, autoPlay: boolean) => {
+      const audio = audioRef.current;
+      if (!audio) return;
+
+      if (activeObjectUrlRef.current) {
+        URL.revokeObjectURL(activeObjectUrlRef.current);
+        activeObjectUrlRef.current = null;
+      }
+
+      const url = await readAudioPlaybackUrl(track.audioFileName);
+      if (!url) {
+        setState((prev) => ({
+          ...prev,
+          currentTrackId: track.id,
+          currentAlbumId: track.albumId,
+          isPlaying: false,
+          currentTimeSec: 0,
+          durationSec: track.durationSec || 0,
+        }));
+        return;
+      }
+
+      activeObjectUrlRef.current = url;
+      audio.src = url;
+      audio.volume = stateRef.current.volume;
+      audio.load();
+
+      setState((prev) => ({
+        ...prev,
+        currentTrackId: track.id,
+        currentAlbumId: track.albumId,
+        currentTimeSec: 0,
+        durationSec: track.durationSec || 0,
+      }));
+
+      // Update Web MediaSession metadata
+      if ('mediaSession' in navigator) {
+        const album = albumsRef.current.find((a) => a.id === track.albumId);
+        const artId = track.artworkId || album?.artworkId;
+        const artUrl = artId ? await readArtworkDataUrl(artId) : null;
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: track.title,
+          artist: 'DIMENUVEL',
+          album: album?.title || 'MUSAK',
+          artwork: artUrl ? [{ src: artUrl, sizes: '512x512', type: 'image/jpeg' }] : [],
+        });
+      }
+
+      if (autoPlay) {
+        try {
+          await audio.play();
+          setState((prev) => ({ ...prev, isPlaying: true }));
+        } catch {
+          setState((prev) => ({ ...prev, isPlaying: false }));
+        }
+      }
+    },
+    []
+  );
+
+  const playQueue = useCallback(
+    async (queueIds: string[], startTrackId: string, shuffleOverride?: boolean) => {
+      const playableIds = queueIds.filter((id) => {
+        const t = tracksRef.current.find((x) => x.id === id);
+        return Boolean(t && !t.fileMissing);
+      });
+      if (playableIds.length === 0) return;
+
+      const startId = playableIds.includes(startTrackId) ? startTrackId : playableIds[0];
+      const useShuffle = shuffleOverride ?? stateRef.current.shuffle;
+
+      let order = [...playableIds];
+      if (useShuffle) {
+        const rest = playableIds.filter((id) => id !== startId);
+        for (let i = rest.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [rest[i], rest[j]] = [rest[j], rest[i]];
+        }
+        order = [startId, ...rest];
+      }
+      setShuffledOrder(useShuffle ? order : []);
+
+      const firstTrack = tracksRef.current.find((t) => t.id === startId);
+      if (!firstTrack) return;
+
+      setState((prev) => ({
+        ...prev,
+        queueTrackIds: playableIds,
+        currentTrackId: startId,
+        currentAlbumId: firstTrack.albumId,
+        shuffle: useShuffle,
+      }));
+
+      if (isAndroidNative()) {
+        await MusakNative.ensureNotificationPermission().catch(() => undefined);
+        const nativeItems = playableIds
+          .map((id) => tracksRef.current.find((t) => t.id === id))
+          .filter((t): t is Track => Boolean(t))
+          .map((t) => {
+            const alb = albumsRef.current.find((a) => a.id === t.albumId);
+            return {
+              trackId: t.id,
+              albumId: t.albumId,
+              title: t.title,
+              albumTitle: alb?.title || 'MUSAK',
+              artist: 'DIMENUVEL',
+              audioFileName: t.audioFileName,
+              artworkId: t.artworkId || alb?.artworkId,
+              durationSec: t.durationSec,
+            };
+          });
+        const startIdx = Math.max(0, nativeItems.findIndex((x) => x.trackId === startId));
+        await MusakNative.setShuffle({ shuffle: useShuffle });
+        await MusakNative.setPlaybackQueue({
+          items: nativeItems,
+          startIndex: startIdx,
+          autoPlay: true,
+        });
+        return;
+      }
+
+      await loadWebAudioTrack(firstTrack, true);
+    },
+    [loadWebAudioTrack]
+  );
+
+  const togglePlayPause = useCallback(async () => {
+    if (!stateRef.current.currentTrackId) return;
+    if (isAndroidNative()) {
+      if (stateRef.current.isPlaying) {
+        await MusakNative.pause();
+      } else {
+        await MusakNative.play();
+      }
+      return;
+    }
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (audio.paused) {
+      await audio.play().catch(() => undefined);
+    } else {
+      audio.pause();
+    }
+  }, []);
+
+  const seekTo = useCallback(async (positionSec: number) => {
+    const clamped = Math.max(0, positionSec);
+    if (isAndroidNative()) {
+      await MusakNative.seekTo({ positionSec: clamped });
+      setState((prev) => ({ ...prev, currentTimeSec: clamped }));
+      return;
+    }
+    const audio = audioRef.current;
+    if (audio && Number.isFinite(audio.duration)) {
+      audio.currentTime = Math.min(clamped, audio.duration);
+      setState((prev) => ({ ...prev, currentTimeSec: audio.currentTime }));
+    }
+  }, []);
+
+  const next = useCallback(async () => {
+    if (isAndroidNative()) {
+      await MusakNative.next();
+      return;
+    }
+    const cur = stateRef.current;
+    const queue = cur.shuffle && shuffledOrderRef.current.length > 0
+      ? shuffledOrderRef.current
+      : cur.queueTrackIds;
+    if (queue.length === 0 || !cur.currentTrackId) return;
+
+    const idx = queue.indexOf(cur.currentTrackId);
+    if (idx === -1) return;
+
+    let nextIdx = idx + 1;
+    if (nextIdx >= queue.length) {
+      if (cur.repeatMode === 'all') {
+        nextIdx = 0;
+      } else {
+        setState((prev) => ({ ...prev, isPlaying: false, currentTimeSec: 0 }));
+        if (audioRef.current) {
+          audioRef.current.pause();
+          audioRef.current.currentTime = 0;
+        }
+        return;
+      }
+    }
+
+    const nextTrack = tracksRef.current.find((t) => t.id === queue[nextIdx]);
+    if (nextTrack) {
+      await loadWebAudioTrack(nextTrack, true);
+    }
+  }, [loadWebAudioTrack]);
+
+  const previous = useCallback(async () => {
+    if (isAndroidNative()) {
+      await MusakNative.previous();
+      return;
+    }
+    const audio = audioRef.current;
+    if (audio && audio.currentTime > 3) {
+      audio.currentTime = 0;
+      setState((prev) => ({ ...prev, currentTimeSec: 0 }));
+      return;
+    }
+    const cur = stateRef.current;
+    const queue = cur.shuffle && shuffledOrderRef.current.length > 0
+      ? shuffledOrderRef.current
+      : cur.queueTrackIds;
+    if (queue.length === 0 || !cur.currentTrackId) return;
+
+    const idx = queue.indexOf(cur.currentTrackId);
+    const prevIdx = idx > 0 ? idx - 1 : cur.repeatMode === 'all' ? queue.length - 1 : 0;
+    const prevTrack = tracksRef.current.find((t) => t.id === queue[prevIdx]);
+    if (prevTrack) {
+      await loadWebAudioTrack(prevTrack, true);
+    }
+  }, [loadWebAudioTrack]);
+
+  const setVolume = useCallback(async (volume: number) => {
+    const clamped = Math.max(0, Math.min(1, volume));
+    setState((prev) => ({ ...prev, volume: clamped }));
+    if (isAndroidNative()) {
+      await MusakNative.setVolume({ volume: clamped });
+      return;
+    }
+    if (audioRef.current) {
+      audioRef.current.volume = clamped;
+    }
+  }, []);
+
+  const toggleShuffle = useCallback(async () => {
+    const nextShuffle = !stateRef.current.shuffle;
+    const queue = stateRef.current.queueTrackIds;
+    const curId = stateRef.current.currentTrackId;
+
+    if (nextShuffle && queue.length > 0) {
+      const rest = queue.filter((id) => id !== curId);
+      for (let i = rest.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [rest[i], rest[j]] = [rest[j], rest[i]];
+      }
+      setShuffledOrder(curId ? [curId, ...rest] : rest);
+    } else {
+      setShuffledOrder([]);
+    }
+
+    setState((prev) => ({ ...prev, shuffle: nextShuffle }));
+    if (isAndroidNative()) {
+      await MusakNative.setShuffle({ shuffle: nextShuffle });
+    }
+  }, []);
+
+  const cycleRepeatMode = useCallback(async () => {
+    const order: RepeatMode[] = ['off', 'all', 'one'];
+    const current = stateRef.current.repeatMode;
+    const nextMode = order[(order.indexOf(current) + 1) % order.length];
+    setState((prev) => ({ ...prev, repeatMode: nextMode }));
+    if (isAndroidNative()) {
+      await MusakNative.setRepeatMode({ repeatMode: nextMode });
+    }
+  }, []);
+
+  const stopIfTrackRemoved = useCallback(async (removedTrackIds: Set<string>) => {
+    if (stateRef.current.currentTrackId && removedTrackIds.has(stateRef.current.currentTrackId)) {
+      if (isAndroidNative()) {
+        await MusakNative.pause().catch(() => undefined);
+      } else if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current.src = '';
+      }
+      setState((prev) => ({
+        ...prev,
+        currentTrackId: null,
+        currentAlbumId: null,
+        queueTrackIds: prev.queueTrackIds.filter((id) => !removedTrackIds.has(id)),
+        isPlaying: false,
+        currentTimeSec: 0,
+        durationSec: 0,
+      }));
+    } else {
+      setState((prev) => ({
+        ...prev,
+        queueTrackIds: prev.queueTrackIds.filter((id) => !removedTrackIds.has(id)),
+      }));
+    }
+  }, []);
+
+  // Setup Web Audio + MediaSession listeners OR Android Native playbackStateChanged listener
+  useEffect(() => {
+    if (isAndroidNative()) {
+      let active = true;
+      let removeListener: (() => Promise<void>) | null = null;
+      let pollTimer: number | null = null;
+
+      MusakNative.getPlaybackState()
+        .then((nativeState) => {
+          if (!active) return;
+          setState((prev) => ({
+            ...prev,
+            currentTrackId: nativeState.currentTrackId ?? prev.currentTrackId,
+            isPlaying: nativeState.isPlaying,
+            currentTimeSec: nativeState.currentTimeSec,
+            durationSec: nativeState.durationSec || prev.durationSec,
+            volume: nativeState.volume,
+            shuffle: nativeState.shuffle,
+            repeatMode: nativeState.repeatMode,
+          }));
+        })
+        .catch(() => undefined);
+
+      MusakNative.addListener('playbackStateChanged', (nativeState) => {
+        if (!active) return;
+        const matched = nativeState.currentTrackId
+          ? tracksRef.current.find((t) => t.id === nativeState.currentTrackId)
+          : undefined;
+        setState((prev) => ({
+          ...prev,
+          currentTrackId: nativeState.currentTrackId,
+          currentAlbumId: matched?.albumId ?? prev.currentAlbumId,
+          isPlaying: nativeState.isPlaying,
+          currentTimeSec: nativeState.currentTimeSec,
+          durationSec: nativeState.durationSec || matched?.durationSec || prev.durationSec,
+          volume: nativeState.volume,
+          shuffle: nativeState.shuffle,
+          repeatMode: nativeState.repeatMode,
+        }));
+      }).then((handle) => {
+        removeListener = () => handle.remove();
+      });
+
+      pollTimer = window.setInterval(() => {
+        if (stateRef.current.isPlaying) {
+          MusakNative.getPlaybackState()
+            .then((ns) => {
+              if (!active) return;
+              setState((prev) => ({
+                ...prev,
+                currentTimeSec: ns.currentTimeSec,
+                durationSec: ns.durationSec || prev.durationSec,
+                isPlaying: ns.isPlaying,
+              }));
+            })
+            .catch(() => undefined);
+        }
+      }, 500);
+
+      return () => {
+        active = false;
+        if (pollTimer !== null) clearInterval(pollTimer);
+        if (removeListener) void removeListener();
+      };
+    }
+
+    const audio = new Audio();
+    audio.preload = 'metadata';
+    audioRef.current = audio;
+
+    const onTimeUpdate = () => {
+      setState((prev) => ({
+        ...prev,
+        currentTimeSec: audio.currentTime || 0,
+        durationSec:
+          Number.isFinite(audio.duration) && audio.duration > 0
+            ? audio.duration
+            : prev.durationSec,
+      }));
+    };
+    const onPlay = () => setState((prev) => ({ ...prev, isPlaying: true }));
+    const onPause = () => setState((prev) => ({ ...prev, isPlaying: false }));
+    const onEnded = () => {
+      if (stateRef.current.repeatMode === 'one') {
+        audio.currentTime = 0;
+        void audio.play().catch(() => undefined);
+        return;
+      }
+      void next();
+    };
+
+    audio.addEventListener('timeupdate', onTimeUpdate);
+    audio.addEventListener('loadedmetadata', onTimeUpdate);
+    audio.addEventListener('play', onPlay);
+    audio.addEventListener('pause', onPause);
+    audio.addEventListener('ended', onEnded);
+
+    if ('mediaSession' in navigator) {
+      navigator.mediaSession.setActionHandler('play', () => {
+        void togglePlayPause();
+      });
+      navigator.mediaSession.setActionHandler('pause', () => {
+        void togglePlayPause();
+      });
+      navigator.mediaSession.setActionHandler('previoustrack', () => {
+        void previous();
+      });
+      navigator.mediaSession.setActionHandler('nexttrack', () => {
+        void next();
+      });
+      navigator.mediaSession.setActionHandler('seekto', (details) => {
+        if (typeof details.seekTime === 'number') {
+          void seekTo(details.seekTime);
+        }
+      });
+    }
+
+    return () => {
+      audio.pause();
+      audio.removeEventListener('timeupdate', onTimeUpdate);
+      audio.removeEventListener('loadedmetadata', onTimeUpdate);
+      audio.removeEventListener('play', onPlay);
+      audio.removeEventListener('pause', onPause);
+      audio.removeEventListener('ended', onEnded);
+      if (activeObjectUrlRef.current) {
+        URL.revokeObjectURL(activeObjectUrlRef.current);
+      }
+    };
+  }, [next, previous, seekTo, togglePlayPause]);
+
+  return {
+    state,
+    activeQueue,
+    currentTrack,
+    currentAlbum,
+    currentPositionIndex,
+    playQueue,
+    togglePlayPause,
+    seekTo,
+    next,
+    previous,
+    setVolume,
+    toggleShuffle,
+    cycleRepeatMode,
+    stopIfTrackRemoved,
+  };
+}

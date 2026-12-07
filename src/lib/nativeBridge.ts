@@ -1,0 +1,104 @@
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import type { PluginListenerHandle } from '@capacitor/core';
+import type { ConversionStage, RepeatMode } from '../types/musak';
+
+export interface NativePickedAudio {
+  uri: string;
+  name: string;
+  size: number;
+  mimeType: string;
+}
+
+export interface NativeConversionResult {
+  audioFileName: string;
+  durationSec: number;
+  bitrateKbps: number;
+  sampleRateHz: number;
+  channels: number;
+  reencoded: boolean;
+  fileSizeBytes: number;
+}
+
+export interface NativePlaybackState {
+  currentTrackId: string | null;
+  isPlaying: boolean;
+  currentTimeSec: number;
+  durationSec: number;
+  volume: number;
+  shuffle: boolean;
+  repeatMode: RepeatMode;
+}
+
+export interface NativeQueueItem {
+  trackId: string;
+  albumId: string;
+  title: string;
+  albumTitle: string;
+  artist: string;
+  audioFileName: string;
+  artworkId?: string;
+  durationSec: number;
+}
+
+export interface MusakNativePlugin {
+  checkNotificationPermission(): Promise<{ granted: boolean }>;
+  ensureNotificationPermission(): Promise<{ granted: boolean }>;
+  pickAudioFile(): Promise<NativePickedAudio>;
+  importAndConvertTrack(options: {
+    jobId: string;
+    sourceUri: string;
+    trackId: string;
+    title: string;
+    albumTitle: string;
+    trackNumber: number;
+    year?: string;
+    genre?: string;
+    artworkId?: string;
+  }): Promise<NativeConversionResult>;
+  cancelConversion(options: { jobId: string }): Promise<void>;
+  saveArtworkFile(options: { artworkId: string; base64Data: string }): Promise<void>;
+  readArtworkFile(options: { artworkId: string }): Promise<{ base64Data: string }>;
+  deleteArtworkFile(options: { artworkId: string }): Promise<void>;
+  checkAudioFileExists(options: { audioFileName: string }): Promise<{ exists: boolean; sizeBytes: number }>;
+  readAudioFileBase64(options: { audioFileName: string }): Promise<{ base64Data: string }>;
+  deleteAudioFile(options: { audioFileName: string }): Promise<void>;
+  saveExportFile(options: {
+    fileName: string;
+    mimeType: string;
+    base64Data: string;
+  }): Promise<{ savedUri: string }>;
+  shareExportFile(options: {
+    fileName: string;
+    mimeType: string;
+    base64Data: string;
+    chooserTitle: string;
+  }): Promise<void>;
+  setPlaybackQueue(options: {
+    items: NativeQueueItem[];
+    startIndex: number;
+    autoPlay: boolean;
+  }): Promise<void>;
+  play(): Promise<void>;
+  pause(): Promise<void>;
+  seekTo(options: { positionSec: number }): Promise<void>;
+  next(): Promise<void>;
+  previous(): Promise<void>;
+  setVolume(options: { volume: number }): Promise<void>;
+  setShuffle(options: { shuffle: boolean }): Promise<void>;
+  setRepeatMode(options: { repeatMode: RepeatMode }): Promise<void>;
+  getPlaybackState(): Promise<NativePlaybackState>;
+  addListener(
+    eventName: 'conversionProgress',
+    listenerFunc: (data: { jobId: string; stage: ConversionStage; percent: number }) => void
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'playbackStateChanged',
+    listenerFunc: (state: NativePlaybackState) => void
+  ): Promise<PluginListenerHandle>;
+}
+
+export const MusakNative = registerPlugin<MusakNativePlugin>('MusakAudio');
+
+export function isAndroidNative(): boolean {
+  return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+}

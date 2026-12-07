@@ -1,0 +1,391 @@
+import type { ConversionStage, Language } from '../types/musak';
+
+export interface TranslationDictionary {
+  appName: string;
+  artistLabel: string;
+  navLibrary: string;
+  navExport: string;
+  navSettings: string;
+  createAlbum: string;
+  editAlbum: string;
+  deleteAlbum: string;
+  deleteAlbumConfirm: string;
+  emptyLibraryTitle: string;
+  emptyLibraryBody: string;
+  albumsCount: (count: number) => string;
+  tracksCount: (count: number) => string;
+  albumTitleLabel: string;
+  albumTitlePlaceholder: string;
+  albumTitleRequired: string;
+  releaseYearLabel: string;
+  releaseYearPlaceholder: string;
+  genreLabel: string;
+  genrePlaceholder: string;
+  artworkLabel: string;
+  chooseArtwork: string;
+  removeArtwork: string;
+  descriptionLabel: string;
+  descriptionPlaceholder: string;
+  save: string;
+  cancel: string;
+  close: string;
+  back: string;
+  edit: string;
+  delete: string;
+  confirmDelete: string;
+  addTrack: string;
+  editTrack: string;
+  deleteTrack: string;
+  deleteTrackConfirm: string;
+  emptyAlbumTitle: string;
+  emptyAlbumBody: string;
+  playAlbum: string;
+  shuffleAlbum: string;
+  trackTitleLabel: string;
+  trackTitlePlaceholder: string;
+  trackTitleRequired: string;
+  trackNumberLabel: string;
+  trackNumberInvalid: string;
+  audioFileLabel: string;
+  chooseAudioFile: string;
+  audioFileRequired: string;
+  supportedFormatsHint: string;
+  unsupportedFormatError: string;
+  trackArtworkLabel: string;
+  useAlbumArtwork: string;
+  lyricsLabel: string;
+  lyricsPlaceholder: string;
+  trackDescriptionLabel: string;
+  trackDescriptionPlaceholder: string;
+  moveUp: string;
+  moveDown: string;
+  viewLyrics: string;
+  noLyricsTitle: string;
+  noLyricsBody: string;
+  editLyrics: string;
+  conversionInProgress: string;
+  cancelImport: string;
+  importCancelled: string;
+  conversionFailed: string;
+  fileMissingLabel: string;
+  fileMissingDetail: string;
+  reimportAudio: string;
+  conversionStages: Record<ConversionStage, string>;
+  directMp3CopyNote: string;
+  nowPlaying: string;
+  noTrackPlaying: string;
+  play: string;
+  pause: string;
+  previous: string;
+  next: string;
+  shuffle: string;
+  repeatOff: string;
+  repeatAll: string;
+  repeatOne: string;
+  volume: string;
+  trackPosition: (current: number, total: number) => string;
+  exportTitle: string;
+  exportSubtitle: string;
+  exportSingleAlbum: string;
+  exportSelectedTracks: string;
+  exportFullDiscography: string;
+  selectAlbumToExport: string;
+  selectTracksToExport: string;
+  selectedCount: (count: number) => string;
+  exportButtonZip: string;
+  exportButtonFiles: string;
+  exportingProgress: string;
+  exportComplete: string;
+  exportFailed: string;
+  exportNothingAvailable: string;
+  exportNoSelection: string;
+  exportStructurePreview: string;
+  settingsTitle: string;
+  languageLabel: string;
+  languageEnglish: string;
+  languagePortuguese: string;
+  themeLabel: string;
+  themeLight: string;
+  themeDark: string;
+  libraryIntegrityLabel: string;
+  verifyLibraryButton: string;
+  libraryHealthy: string;
+  libraryMissingFiles: (count: number) => string;
+  storageNotice: string;
+  bitrateBadge: string;
+  footerVersion: string;
+  footerContact: string;
+  notificationsLabel: string;
+  notificationsGranted: string;
+  notificationsDisabled: string;
+  notificationsEnableButton: string;
+}
+
+const en: TranslationDictionary = {
+  appName: 'MUSAK',
+  artistLabel: 'DIMENUVEL',
+  navLibrary: 'Library',
+  navExport: 'Export',
+  navSettings: 'Settings',
+  createAlbum: 'CREATE ALBUM',
+  editAlbum: 'Edit Album',
+  deleteAlbum: 'Delete Album',
+  deleteAlbumConfirm: 'Delete this album and all of its imported tracks from MUSAK? Original files on your device are never deleted.',
+  emptyLibraryTitle: 'No albums in your library',
+  emptyLibraryBody: 'Create your first DIMENUVEL album to begin organizing tracks, artwork, and lyrics completely offline.',
+  albumsCount: (count) => (count === 1 ? '1 album' : `${count} albums`),
+  tracksCount: (count) => (count === 1 ? '1 track' : `${count} tracks`),
+  albumTitleLabel: 'Album title',
+  albumTitlePlaceholder: 'Enter album title',
+  albumTitleRequired: 'Album title is required.',
+  releaseYearLabel: 'Release year',
+  releaseYearPlaceholder: 'e.g. 2026',
+  genreLabel: 'Genre',
+  genrePlaceholder: 'e.g. Electronic, Ambient',
+  artworkLabel: 'Album artwork',
+  chooseArtwork: 'Select artwork',
+  removeArtwork: 'Remove artwork',
+  descriptionLabel: 'Description',
+  descriptionPlaceholder: 'Optional notes about this release',
+  save: 'Save',
+  cancel: 'Cancel',
+  close: 'Close',
+  back: 'Back',
+  edit: 'Edit',
+  delete: 'Delete',
+  confirmDelete: 'Confirm delete',
+  addTrack: 'ADD TRACK',
+  editTrack: 'Edit Track',
+  deleteTrack: 'Delete Track',
+  deleteTrackConfirm: 'Remove this track from the album? Your original source audio file on the device remains untouched.',
+  emptyAlbumTitle: 'No tracks in this album',
+  emptyAlbumBody: 'Import an MP3, M4A, or WAV file. MUSAK converts and verifies every track as 320 kbps MP3 in private storage.',
+  playAlbum: 'Play Album',
+  shuffleAlbum: 'Shuffle',
+  trackTitleLabel: 'Song title',
+  trackTitlePlaceholder: 'Enter song title',
+  trackTitleRequired: 'Song title is required.',
+  trackNumberLabel: 'Track number',
+  trackNumberInvalid: 'Track number must be 1 or greater.',
+  audioFileLabel: 'Audio file',
+  chooseAudioFile: 'Select audio file',
+  audioFileRequired: 'Please select an MP3, M4A, or WAV audio file.',
+  supportedFormatsHint: 'Supported: MP3, M4A, WAV. Stored locally as 320 kbps MP3.',
+  unsupportedFormatError: 'Unsupported audio format. Please select an MP3, M4A, or WAV file.',
+  trackArtworkLabel: 'Individual track artwork',
+  useAlbumArtwork: 'Uses album artwork when omitted',
+  lyricsLabel: 'Lyrics',
+  lyricsPlaceholder: 'Enter song lyrics (UTF-8 supported)',
+  trackDescriptionLabel: 'Track description',
+  trackDescriptionPlaceholder: 'Optional production or liner notes',
+  moveUp: 'Move track up',
+  moveDown: 'Move track down',
+  viewLyrics: 'Lyrics',
+  noLyricsTitle: 'No lyrics added',
+  noLyricsBody: 'This track does not have lyrics yet. Edit the track to add lyrics.',
+  editLyrics: 'Edit track',
+  conversionInProgress: 'Converting and verifying 320 kbps MP3',
+  cancelImport: 'Cancel import',
+  importCancelled: 'Import cancelled. No incomplete track was saved.',
+  conversionFailed: 'Audio conversion failed. The original file was not modified.',
+  fileMissingLabel: 'Audio file missing',
+  fileMissingDetail: 'The stored MP3 file could not be found in private storage.',
+  reimportAudio: 'Re-import audio',
+  conversionStages: {
+    reading: 'Reading source audio file…',
+    inspecting: 'Inspecting audio format and bitrate…',
+    decoding: 'Decoding source audio to PCM…',
+    encoding: 'Encoding MP3 at 320 kbps CBR…',
+    tagging: 'Embedding metadata and artwork…',
+    verifying: 'Verifying MP3 320 kbps output…',
+    saving: 'Saving to MUSAK private storage…',
+  },
+  directMp3CopyNote: 'Verified 320 kbps CBR MP3 (copied without re-encoding).',
+  nowPlaying: 'Now Playing',
+  noTrackPlaying: 'No track selected',
+  play: 'Play',
+  pause: 'Pause',
+  previous: 'Previous track',
+  next: 'Next track',
+  shuffle: 'Shuffle',
+  repeatOff: 'Repeat off',
+  repeatAll: 'Repeat all',
+  repeatOne: 'Repeat track',
+  volume: 'Volume',
+  trackPosition: (current, total) => `${current} / ${total}`,
+  exportTitle: 'Export Discography',
+  exportSubtitle: 'Generate clean 320 kbps MP3 folders, artwork, UTF-8 lyrics, and ZIP archives without modifying your library.',
+  exportSingleAlbum: 'Export Album (ZIP)',
+  exportSelectedTracks: 'Export Selected Songs',
+  exportFullDiscography: 'Export Full Discography (ZIP)',
+  selectAlbumToExport: 'Select album',
+  selectTracksToExport: 'Select songs to export',
+  selectedCount: (count) => (count === 1 ? '1 song selected' : `${count} songs selected`),
+  exportButtonZip: 'Export ZIP Archive',
+  exportButtonFiles: 'Export Selected (ZIP)',
+  exportingProgress: 'Preparing export package…',
+  exportComplete: 'Export ready.',
+  exportFailed: 'Export failed.',
+  exportNothingAvailable: 'Add at least one album and track before exporting.',
+  exportNoSelection: 'Select at least one song to export.',
+  exportStructurePreview: 'Output layout: MUSAK/DIMENUVEL/<Album>/01 - Song.mp3 + Cover.jpg + Lyrics/',
+  settingsTitle: 'Settings',
+  languageLabel: 'Interface language',
+  languageEnglish: 'English',
+  languagePortuguese: 'Português (Brasil)',
+  themeLabel: 'Appearance',
+  themeLight: 'Light',
+  themeDark: 'Dark',
+  libraryIntegrityLabel: 'Local Storage Verification',
+  verifyLibraryButton: 'Verify Audio Files',
+  libraryHealthy: 'All stored MP3 files verified.',
+  libraryMissingFiles: (count) =>
+    count === 1 ? '1 track has a missing audio file.' : `${count} tracks have missing audio files.`,
+  storageNotice: 'MUSAK stores converted 320 kbps MP3 files and artwork strictly in private offline storage. Original files remain untouched.',
+  bitrateBadge: '320 kbps MP3',
+  footerVersion: 'Version 1.0',
+  footerContact: 'Contact',
+  notificationsLabel: 'Playback Notifications',
+  notificationsGranted: 'Enabled for background player controls.',
+  notificationsDisabled: 'Permission needed to show player controls in the notification bar.',
+  notificationsEnableButton: 'Allow Notifications',
+};
+
+const ptBR: TranslationDictionary = {
+  appName: 'MUSAK',
+  artistLabel: 'DIMENUVEL',
+  navLibrary: 'Biblioteca',
+  navExport: 'Exportar',
+  navSettings: 'Ajustes',
+  createAlbum: 'CRIAR ÁLBUM',
+  editAlbum: 'Editar Álbum',
+  deleteAlbum: 'Excluir Álbum',
+  deleteAlbumConfirm: 'Excluir este álbum e todas as faixas importadas do MUSAK? Os arquivos originais no seu aparelho nunca serão apagados.',
+  emptyLibraryTitle: 'Nenhum álbum na biblioteca',
+  emptyLibraryBody: 'Crie seu primeiro álbum da DIMENUVEL para organizar faixas, capas e letras totalmente offline.',
+  albumsCount: (count) => (count === 1 ? '1 álbum' : `${count} álbuns`),
+  tracksCount: (count) => (count === 1 ? '1 faixa' : `${count} faixas`),
+  albumTitleLabel: 'Título do álbum',
+  albumTitlePlaceholder: 'Digite o título do álbum',
+  albumTitleRequired: 'O título do álbum é obrigatório.',
+  releaseYearLabel: 'Ano de lançamento',
+  releaseYearPlaceholder: 'ex.: 2026',
+  genreLabel: 'Gênero',
+  genrePlaceholder: 'ex.: Eletrônica, Ambiente',
+  artworkLabel: 'Capa do álbum',
+  chooseArtwork: 'Selecionar capa',
+  removeArtwork: 'Remover capa',
+  descriptionLabel: 'Descrição',
+  descriptionPlaceholder: 'Notas opcionais sobre este lançamento',
+  save: 'Salvar',
+  cancel: 'Cancelar',
+  close: 'Fechar',
+  back: 'Voltar',
+  edit: 'Editar',
+  delete: 'Excluir',
+  confirmDelete: 'Confirmar exclusão',
+  addTrack: 'ADICIONAR FAIXA',
+  editTrack: 'Editar Faixa',
+  deleteTrack: 'Excluir Faixa',
+  deleteTrackConfirm: 'Remover esta faixa do álbum? O arquivo de áudio original no seu dispositivo permanece intacto.',
+  emptyAlbumTitle: 'Nenhuma faixa neste álbum',
+  emptyAlbumBody: 'Importe um arquivo MP3, M4A ou WAV. O MUSAK converte e verifica cada faixa em MP3 320 kbps no armazenamento privado.',
+  playAlbum: 'Reproduzir Álbum',
+  shuffleAlbum: 'Aleatório',
+  trackTitleLabel: 'Título da música',
+  trackTitlePlaceholder: 'Digite o título da música',
+  trackTitleRequired: 'O título da música é obrigatório.',
+  trackNumberLabel: 'Número da faixa',
+  trackNumberInvalid: 'O número da faixa deve ser 1 ou maior.',
+  audioFileLabel: 'Arquivo de áudio',
+  chooseAudioFile: 'Selecionar arquivo de áudio',
+  audioFileRequired: 'Selecione um arquivo de áudio MP3, M4A ou WAV.',
+  supportedFormatsHint: 'Suportados: MP3, M4A, WAV. Armazenado localmente em MP3 320 kbps.',
+  unsupportedFormatError: 'Formato de áudio não suportado. Selecione um arquivo MP3, M4A ou WAV.',
+  trackArtworkLabel: 'Capa individual da faixa',
+  useAlbumArtwork: 'Usa a capa do álbum se omitida',
+  lyricsLabel: 'Letra',
+  lyricsPlaceholder: 'Digite a letra da música (suporte a UTF-8)',
+  trackDescriptionLabel: 'Descrição da faixa',
+  trackDescriptionPlaceholder: 'Notas opcionais de produção ou ficha técnica',
+  moveUp: 'Mover faixa para cima',
+  moveDown: 'Mover faixa para baixo',
+  viewLyrics: 'Letra',
+  noLyricsTitle: 'Nenhuma letra cadastrada',
+  noLyricsBody: 'Esta faixa ainda não possui letra. Edite a faixa para adicionar a letra.',
+  editLyrics: 'Editar faixa',
+  conversionInProgress: 'Convertendo e verificando MP3 320 kbps',
+  cancelImport: 'Cancelar importação',
+  importCancelled: 'Importação cancelada. Nenhuma faixa incompleta foi salva.',
+  conversionFailed: 'Falha na conversão de áudio. O arquivo original não foi alterado.',
+  fileMissingLabel: 'Arquivo de áudio ausente',
+  fileMissingDetail: 'O arquivo MP3 salvo não foi encontrado no armazenamento privado.',
+  reimportAudio: 'Reimportar áudio',
+  conversionStages: {
+    reading: 'Lendo arquivo de áudio original…',
+    inspecting: 'Verificando formato e taxa de bits…',
+    decoding: 'Decodificando áudio para PCM…',
+    encoding: 'Codificando MP3 em 320 kbps CBR…',
+    tagging: 'Gravando metadados e capa…',
+    verifying: 'Verificando saída MP3 320 kbps…',
+    saving: 'Salvando no armazenamento privado do MUSAK…',
+  },
+  directMp3CopyNote: 'MP3 CBR 320 kbps verificado (copiado sem recodificação).',
+  nowPlaying: 'Tocando Agora',
+  noTrackPlaying: 'Nenhuma faixa selecionada',
+  play: 'Reproduzir',
+  pause: 'Pausar',
+  previous: 'Faixa anterior',
+  next: 'Próxima faixa',
+  shuffle: 'Aleatório',
+  repeatOff: 'Repetir desativado',
+  repeatAll: 'Repetir tudo',
+  repeatOne: 'Repetir faixa',
+  volume: 'Volume',
+  trackPosition: (current, total) => `${current} / ${total}`,
+  exportTitle: 'Exportar Discografia',
+  exportSubtitle: 'Gere pastas organizadas em MP3 320 kbps, capas, letras em UTF-8 e arquivos ZIP sem alterar sua biblioteca.',
+  exportSingleAlbum: 'Exportar Álbum (ZIP)',
+  exportSelectedTracks: 'Exportar Músicas Selecionadas',
+  exportFullDiscography: 'Exportar Discografia Completa (ZIP)',
+  selectAlbumToExport: 'Selecionar álbum',
+  selectTracksToExport: 'Selecionar músicas para exportar',
+  selectedCount: (count) => (count === 1 ? '1 música selecionada' : `${count} músicas selecionadas`),
+  exportButtonZip: 'Exportar Arquivo ZIP',
+  exportButtonFiles: 'Exportar Selecionadas (ZIP)',
+  exportingProgress: 'Preparando pacote de exportação…',
+  exportComplete: 'Exportação pronta.',
+  exportFailed: 'Falha na exportação.',
+  exportNothingAvailable: 'Adicione ao menos um álbum e uma faixa antes de exportar.',
+  exportNoSelection: 'Selecione ao menos uma música para exportar.',
+  exportStructurePreview: 'Estrutura: MUSAK/DIMENUVEL/<Álbum>/01 - Música.mp3 + Cover.jpg + Lyrics/',
+  settingsTitle: 'Ajustes',
+  languageLabel: 'Idioma da interface',
+  languageEnglish: 'English',
+  languagePortuguese: 'Português (Brasil)',
+  themeLabel: 'Aparência',
+  themeLight: 'Claro',
+  themeDark: 'Escuro',
+  libraryIntegrityLabel: 'Verificação do Armazenamento Local',
+  verifyLibraryButton: 'Verificar Arquivos de Áudio',
+  libraryHealthy: 'Todos os arquivos MP3 salvos foram verificados.',
+  libraryMissingFiles: (count) =>
+    count === 1 ? '1 faixa está com o arquivo de áudio ausente.' : `${count} faixas estão com arquivos de áudio ausentes.`,
+  storageNotice: 'O MUSAK armazena arquivos MP3 320 kbps convertidos e capas exclusivamente no armazenamento privado offline. Os arquivos originais permanecem intactos.',
+  bitrateBadge: 'MP3 320 kbps',
+  footerVersion: 'Versão 1.0',
+  footerContact: 'Contato',
+  notificationsLabel: 'Notificações de Reprodução',
+  notificationsGranted: 'Ativadas para os controles na barra de notificações.',
+  notificationsDisabled: 'Permissão necessária para exibir o player na barra de notificações.',
+  notificationsEnableButton: 'Permitir Notificações',
+};
+
+export const translations: Record<Language, TranslationDictionary> = {
+  en,
+  'pt-BR': ptBR,
+};
+
+export function detectDefaultLanguage(): Language {
+  return 'pt-BR';
+}

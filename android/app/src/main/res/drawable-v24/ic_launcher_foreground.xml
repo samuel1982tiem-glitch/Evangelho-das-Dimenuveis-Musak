@@ -1,0 +1,75 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Archimedean Spiral -->
+    <path
+        android:pathData="M 55.08,50.67 L 55.83,50.87 L 56.60,51.23 L 57.33,51.77 L 57.97,52.49 L 58.47,53.39 L 58.78,54.44 L 58.87,55.60 L 58.71,56.83 L 58.27,58.08 L 57.54,59.28 L 56.53,60.38 L 55.26,61.32 L 53.76,62.03 L 52.08,62.46 L 50.28,62.58 L 48.42,62.34 L 46.59,61.75 L 44.85,60.80 L 43.29,59.51 L 41.97,57.90 L 40.98,56.02 L 40.37,53.92 L 40.19,51.67 L 40.47,49.35 L 41.22,47.03 L 42.44,44.80 L 44.10,42.75 L 46.16,40.96 L 48.55,39.50 L 51.20,38.44 L 54.02,37.82 L 56.92,37.68 L 59.81,38.04 L 62.59,38.90 L 65.17,40.26 L 67.45,42.06 L 69.37,44.27 L 70.85,46.81 L 71.84,49.60 L 72.30,52.56 L 72.21,55.59 L 71.56,58.60 L 70.36,61.49 L 68.64,64.17 L 66.44,66.55 L 63.82,68.55 L 60.83,70.11 L 57.56,71.16 L 54.09,71.67 L 50.52,71.60 L 46.94,70.96 L 43.47,69.75 L 40.19,67.99 L 37.21,65.74 L 34.62,63.04 L 32.51,59.95 L 30.94,56.56 L 29.97,52.95 L 29.65,49.21 L 30.00,45.44 L 31.02,41.73 L 32.71,38.18 L 35.03,34.89 L 37.94,31.94 L 41.36,29.42 L 45.22,27.40 L 49.42,25.93 L 53.85,25.07 L 58.39,24.85 L 62.92,25.29 L 67.32,26.37 L 71.47,28.08 L 75.26,30.39 L 78.57,33.24 L 81.31,36.56 L 83.40,40.26 L 84.77,44.25 L 85.37,48.43 L 85.17,52.69 L 84.16,56.91 L 82.36,61.00 L 79.81,64.84 L 76.57,68.32 L 72.73,71.36 L 68.39,73.85 L 63.67,75.73"
+        android:strokeWidth="4.2"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Cutout Halo for Beamed Note -->
+    <path
+        android:pathData="M 65.5,45.5 L 65.5,27.5 L 79.5,24.5 L 79.5,42.5"
+        android:strokeWidth="6.4"
+        android:strokeColor="#0D0F12"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Beamed Double Eighth Note (Top Right) -->
+    <path
+        android:pathData="M 65.5,45.5 L 65.5,27.5 L 79.5,24.5 L 79.5,42.5"
+        android:strokeWidth="3.6"
+        android:strokeColor="#60A5FA"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M 64.5,27.5 L 80.5,24.5"
+        android:strokeWidth="5.2"
+        android:strokeColor="#60A5FA"
+        android:strokeLineCap="butt" />
+    <group
+        android:pivotX="62.0"
+        android:pivotY="46.2"
+        android:rotation="-22">
+        <path
+            android:fillColor="#60A5FA"
+            android:pathData="M 57.4,46.2 A 4.6,3.4 0 1,0 66.6,46.2 A 4.6,3.4 0 1,0 57.4,46.2 Z" />
+    </group>
+    <group
+        android:pivotX="76.0"
+        android:pivotY="43.2"
+        android:rotation="-22">
+        <path
+            android:fillColor="#60A5FA"
+            android:pathData="M 71.4,43.2 A 4.6,3.4 0 1,0 80.6,43.2 A 4.6,3.4 0 1,0 71.4,43.2 Z" />
+    </group>
+
+    <!-- Cutout Halo for Single Note -->
+    <path
+        android:pathData="M 34.5,77.5 L 34.5,58.5 Q 39.5,60.2 42.5,65.5"
+        android:strokeWidth="6.0"
+        android:strokeColor="#0D0F12"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Single Eighth Note (Bottom Left) -->
+    <path
+        android:pathData="M 34.5,77.5 L 34.5,58.5 Q 39.5,60.2 42.5,65.5"
+        android:strokeWidth="3.4"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <group
+        android:pivotX="31.2"
+        android:pivotY="78.0"
+        android:rotation="-22">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M 26.7,78.0 A 4.5,3.3 0 1,0 35.7,78.0 A 4.5,3.3 0 1,0 26.7,78.0 Z" />
+    </group>
+</vector>
