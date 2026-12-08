@@ -770,6 +770,17 @@ export function useMusakPlayer(
     });
   }, [equalizer]);
 
+  const invalidateDeviceArtwork = useCallback((uri: string) => {
+    if (!uri) return;
+    setResolvedArtMap((prev) => {
+      const key = `uri:${uri}`;
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }, []);
+
   return {
     state,
     activeQueue,
@@ -788,5 +799,6 @@ export function useMusakPlayer(
     toggleShuffle,
     cycleRepeatMode,
     stopIfTrackRemoved,
+    invalidateDeviceArtwork,
   };
 }

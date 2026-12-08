@@ -40,8 +40,12 @@ export function getCachedNativeArtwork(key: string): string | null | undefined {
   return memoryArtworkCache.get(key);
 }
 
-export function seedNativeArtworkCache(key: string, dataUrl: string): void {
+export function seedNativeArtworkCache(key: string, dataUrl: string | null): void {
   memoryArtworkCache.set(key, dataUrl);
+}
+
+export function clearNativeArtworkCache(key: string): void {
+  memoryArtworkCache.delete(key);
 }
 
 export function fetchNativeArtwork(

@@ -44,8 +44,9 @@ import { ImportView } from './components/ImportView';
 import { EqualizerModal, EqualizerView } from './components/EqualizerView';
 import { SettingsView } from './components/SettingsView';
 import { DeviceMusicView } from './components/DeviceMusicView';
+import { Id3TagEditorModal } from './components/Id3TagEditorModal';
 import { ConfirmDialog } from './components/ConfirmDialog';
-import { parseId3v2Tags } from './lib/id3';
+import { parseId3TagsFromFile } from './lib/id3';
 import { seedNativeArtworkCache } from './lib/deviceArtworkLoader';
 import { isAndroidNative, MusakNative } from './lib/nativeBridge';
 
@@ -113,6 +114,7 @@ export default function App() {
   const [editingTrack, setEditingTrack] = useState<Track | null>(null);
 
   const [lyricsTrack, setLyricsTrack] = useState<Track | null>(null);
+  const [editingId3Track, setEditingId3Track] = useState<DeviceTrack | null>(null);
   const [equalizerModalOpen, setEqualizerModalOpen] = useState(false);
   const [playerExpanded, setPlayerExpanded] = useState(false);
 
@@ -442,8 +444,7 @@ export default function App() {
 
         if (file.name.toLowerCase().endsWith('.mp3')) {
           try {
-            const headBuf = await file.slice(0, 512 * 1024).arrayBuffer();
-            const tags = parseId3v2Tags(new Uint8Array(headBuf));
+            const tags = await parseId3TagsFromFile(file);
             if (tags.title) title = tags.title;
             if (tags.artist) artist = tags.artist;
             if (tags.album) albumTitle = tags.album;
@@ -611,11 +612,14 @@ export default function App() {
                   )
                 }
                 onPlayAlbum={(shuffle) => {
-                  const first = selectedAlbumTracks.find((x) => !x.fileMissing);
-                  if (first) {
+                  const playable = selectedAlbumTracks.filter((x) => !x.fileMissing);
+                  if (playable.length > 0) {
+                    const startTrack = shuffle
+                      ? playable[Math.floor(Math.random() * playable.length)]
+                      : playable[0];
                     void player.playQueue(
                       selectedAlbumTracks.map((x) => x.id),
-                      first.id,
+                      startTrack.id,
                       shuffle
                     );
                   }
@@ -627,7 +631,6 @@ export default function App() {
                 <HomeStage
                   libraryMode={libraryMode}
                   albumsCount={albums.length}
-                  tracksCount={tracks.length}
                   deviceTracksCount={deviceTracks.length}
                   t={t}
                   onCreateAlbum={() => {
@@ -657,13 +660,17 @@ export default function App() {
                     }
                     onPlayAll={(list, shuffle) => {
                       if (list.length > 0) {
+                        const startTrack = shuffle
+                          ? list[Math.floor(Math.random() * list.length)]
+                          : list[0];
                         void player.playDeviceQueue(
                           list.map((x) => x.id),
-                          list[0].id,
+                          startTrack.id,
                           shuffle
                         );
                       }
                     }}
+                    onEditId3={(tr) => setEditingId3Track(tr)}
                   />
                 ) : albums.length === 0 ? (
                   /* Quiet Empty Album State */
@@ -912,6 +919,25 @@ export default function App() {
           setSelectedAlbumId(tr.albumId);
           setEditingTrack(tr);
           setTrackModalOpen(true);
+        }}
+      />
+
+      <Id3TagEditorModal
+        isOpen={Boolean(editingId3Track)}
+        track={editingId3Track}
+        t={t}
+        onClose={() => setEditingId3Track(null)}
+        onUpdated={(updated, oldUri) => {
+          if (oldUri) {
+            player.invalidateDeviceArtwork(oldUri);
+          }
+          if (updated.uri) {
+            player.invalidateDeviceArtwork(updated.uri);
+          }
+          setDeviceTracks((prev) =>
+            prev.map((item) => (item.id === updated.id ? updated : item))
+          );
+          setEditingId3Track(null);
         }}
       />
 

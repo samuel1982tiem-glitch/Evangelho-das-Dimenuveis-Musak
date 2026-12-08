@@ -2,9 +2,12 @@ package com.dimenuvel.musak;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.PendingIntent;
+import android.app.RecoverableSecurityException;
 import android.content.ClipData;
 import android.content.ComponentName;
 import android.content.ContentUris;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Bitmap;
@@ -18,16 +21,21 @@ import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.media.MediaMetadataRetriever;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.util.Size;
 import androidx.activity.result.ActivityResult;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.IntentSenderRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import androidx.media3.common.MediaItem;
@@ -90,9 +98,24 @@ public class MusakAudioPlugin extends Plugin {
     private final Set<String> noArtworkUris = Collections.newSetFromMap(new ConcurrentHashMap<>());
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
+    private static final class PendingId3Write {
+        PluginCall call;
+        Uri targetUri;
+        File taggedTempFile;
+        String title;
+        String artist;
+        String album;
+        int trackNumber;
+        String year;
+        byte[] previewJpegBytes;
+    }
+
     private MediaController mediaController;
     private ListenableFuture<MediaController> controllerFuture;
     private byte[] pendingExportBytes;
+    private ActivityResultLauncher<IntentSenderRequest> writePermissionLauncher;
+    private PendingId3Write pendingId3Write;
+    private PendingId3Write pendingId3Copy;
 
     private File getAudioDir() {
         File dir = new File(getContext().getFilesDir(), "musak/audio");
@@ -239,6 +262,14 @@ public class MusakAudioPlugin extends Plugin {
     @Override
     public void load() {
         super.load();
+        try {
+            writePermissionLauncher = getBridge().registerForActivityResult(
+                new ActivityResultContracts.StartIntentSenderForResult(),
+                this::handleId3WritePermissionResult
+            );
+        } catch (Exception ignored) {
+            writePermissionLauncher = null;
+        }
         ensureMediaController(null);
     }
 
@@ -461,7 +492,11 @@ public class MusakAudioPlugin extends Plugin {
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("audio/*");
         intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        intent.addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+        );
         startActivityForResult(call, intent, "handleMultipleAudioPickResult");
     }
 
@@ -494,9 +529,16 @@ public class MusakAudioPlugin extends Plugin {
                 try {
                     getContext().getContentResolver().takePersistableUriPermission(
                         uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                     );
                 } catch (Exception ignored) {
+                    try {
+                        getContext().getContentResolver().takePersistableUriPermission(
+                            uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        );
+                    } catch (Exception ignored2) {
+                    }
                 }
 
                 String fileName = "audio";
@@ -636,6 +678,416 @@ public class MusakAudioPlugin extends Plugin {
                 ret.put("artworkDataUrl", org.json.JSONObject.NULL);
             }
             call.resolve(ret);
+        });
+    }
+
+    private void copyUriToFile(Uri sourceUri, File destFile) throws IOException {
+        try (InputStream is = getContext().getContentResolver().openInputStream(sourceUri);
+             FileOutputStream fos = new FileOutputStream(destFile)) {
+            if (is == null) {
+                throw new IOException("Cannot open source audio file");
+            }
+            byte[] buf = new byte[32768];
+            int n;
+            while ((n = is.read(buf)) != -1) {
+                fos.write(buf, 0, n);
+            }
+            fos.flush();
+        }
+    }
+
+    private void writeFileToContentUri(File srcFile, Uri destUri) throws IOException, SecurityException {
+        OutputStream out = null;
+        try {
+            try {
+                out = getContext().getContentResolver().openOutputStream(destUri, "wt");
+            } catch (SecurityException se) {
+                throw se;
+            } catch (Exception ignored) {
+                out = null;
+            }
+            if (out == null) {
+                out = getContext().getContentResolver().openOutputStream(destUri, "w");
+            }
+            if (out == null) {
+                throw new IOException("Cannot open destination URI for writing");
+            }
+            try (FileInputStream fis = new FileInputStream(srcFile)) {
+                byte[] buf = new byte[32768];
+                int n;
+                while ((n = fis.read(buf)) != -1) {
+                    out.write(buf, 0, n);
+                }
+                out.flush();
+            }
+        } finally {
+            if (out != null) {
+                try {
+                    out.close();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+
+    private void updateDeviceArtCacheAfterEdit(Uri uri, byte[] previewJpegBytes) {
+        if (uri == null) return;
+        String keyStr = uri.toString();
+        File cached = new File(getDeviceArtCacheDir(), sha256Hex(keyStr) + ".jpg");
+        if (previewJpegBytes != null && previewJpegBytes.length > 0) {
+            noArtworkUris.remove(keyStr);
+            try (FileOutputStream fos = new FileOutputStream(cached)) {
+                fos.write(previewJpegBytes);
+            } catch (Exception ignored) {
+            }
+        } else {
+            noArtworkUris.add(keyStr);
+            if (cached.exists()) {
+                cached.delete();
+            }
+        }
+    }
+
+    private void notifyMediaStoreUpdated(Uri targetUri, PendingId3Write pending) {
+        if (targetUri == null) return;
+        try {
+            if ("media".equals(targetUri.getAuthority())) {
+                ContentValues cv = new ContentValues();
+                if (pending.title != null && !pending.title.isEmpty()) {
+                    cv.put(MediaStore.Audio.Media.TITLE, pending.title);
+                }
+                if (pending.artist != null) {
+                    cv.put(MediaStore.Audio.Media.ARTIST, pending.artist);
+                }
+                if (pending.album != null) {
+                    cv.put(MediaStore.Audio.Media.ALBUM, pending.album);
+                }
+                if (cv.size() > 0) {
+                    try {
+                        getContext().getContentResolver().update(targetUri, cv, null, null);
+                    } catch (Exception ignored) {
+                    }
+                }
+                try (Cursor cursor = getContext().getContentResolver().query(
+                    targetUri,
+                    new String[]{ MediaStore.MediaColumns.DATA },
+                    null,
+                    null,
+                    null
+                )) {
+                    if (cursor != null && cursor.moveToFirst()) {
+                        int dataIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DATA);
+                        String fsPath = dataIdx >= 0 ? cursor.getString(dataIdx) : null;
+                        if (fsPath != null && !fsPath.isEmpty()) {
+                            MediaScannerConnection.scanFile(
+                                getContext(),
+                                new String[]{ fsPath },
+                                new String[]{ "audio/mpeg" },
+                                null
+                            );
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            getContext().getContentResolver().notifyChange(targetUri, null);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private JSObject buildId3WriteResponse(Uri savedUri, boolean savedAsCopy, PendingId3Write pending) {
+        JSObject ret = new JSObject();
+        ret.put("savedUri", savedUri.toString());
+        ret.put("savedAsCopy", savedAsCopy);
+        ret.put("title", pending.title != null ? pending.title : "");
+        ret.put("artist", pending.artist != null ? pending.artist : "");
+        ret.put("album", pending.album != null ? pending.album : "");
+        ret.put("trackNumber", pending.trackNumber);
+        ret.put("year", pending.year != null ? pending.year : "");
+        if (pending.previewJpegBytes != null && pending.previewJpegBytes.length > 0) {
+            ret.put("artworkDataUrl", toJpegDataUrl(pending.previewJpegBytes));
+        } else {
+            ret.put("artworkDataUrl", org.json.JSONObject.NULL);
+        }
+        return ret;
+    }
+
+    @PluginMethod
+    public void readDeviceMp3Id3Tag(PluginCall call) {
+        String uriStr = call.getString("uri", "");
+        if (uriStr.isEmpty()) {
+            call.reject("uri is required");
+            return;
+        }
+        workerExecutor.execute(() -> {
+            File tempFile = new File(getTempDir(), "id3_read_" + UUID.randomUUID().toString() + ".mp3");
+            try {
+                Uri uri = Uri.parse(uriStr);
+                copyUriToFile(uri, tempFile);
+                Mp3Tools.ParsedId3Metadata parsed = Mp3Tools.parseAllId3Tags(tempFile);
+                boolean hasTag = parsed.hasId3v2 || parsed.hasId3v1;
+
+                byte[] coverBytes = parsed.coverArtBytes;
+                if ((coverBytes == null || coverBytes.length == 0) && hasTag) {
+                    MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+                    try {
+                        mmr.setDataSource(tempFile.getAbsolutePath());
+                        coverBytes = mmr.getEmbeddedPicture();
+                    } catch (Exception ignored) {
+                    } finally {
+                        try {
+                            mmr.release();
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+                byte[] previewJpeg = scaleImageToJpeg(coverBytes, 512, 88);
+
+                JSObject ret = new JSObject();
+                ret.put("hasId3Tag", hasTag);
+                ret.put("tagVersion", parsed.tagVersion != null ? parsed.tagVersion : "");
+                ret.put("title", parsed.title != null ? parsed.title : "");
+                ret.put("artist", parsed.artist != null ? parsed.artist : "");
+                ret.put("album", parsed.album != null ? parsed.album : "");
+                ret.put("trackNumber", parsed.trackNumber > 0 ? parsed.trackNumber : org.json.JSONObject.NULL);
+                ret.put("year", parsed.year != null ? parsed.year : "");
+                ret.put("genre", parsed.genre != null ? parsed.genre : "");
+                if (previewJpeg != null && previewJpeg.length > 0) {
+                    ret.put("artworkDataUrl", toJpegDataUrl(previewJpeg));
+                } else {
+                    ret.put("artworkDataUrl", org.json.JSONObject.NULL);
+                }
+                call.resolve(ret);
+            } catch (Exception ex) {
+                call.reject(ex.getMessage() != null ? ex.getMessage() : "Failed to read MP3 ID3 tag");
+            } finally {
+                if (tempFile.exists()) tempFile.delete();
+            }
+        });
+    }
+
+    @PluginMethod
+    public void writeDeviceMp3Id3Tag(PluginCall call) {
+        String uriStr = call.getString("uri", "");
+        if (uriStr.isEmpty()) {
+            call.reject("uri is required");
+            return;
+        }
+        String title = call.getString("title", "");
+        String artist = call.getString("artist", "");
+        String album = call.getString("album", "");
+        int trackNumber = call.getInt("trackNumber", 0);
+        String year = call.getString("year", "");
+        String genre = call.getString("genre", "");
+        String coverBase64 = call.getString("coverBase64", "");
+        boolean removeCover = Boolean.TRUE.equals(call.getBoolean("removeCover", false));
+        boolean keepExistingCover = Boolean.TRUE.equals(call.getBoolean("keepExistingCover", true));
+        boolean saveAsCopy = Boolean.TRUE.equals(call.getBoolean("saveAsCopy", false));
+        String suggestedFileName = call.getString("suggestedFileName", "track.mp3");
+
+        workerExecutor.execute(() -> {
+            File srcTemp = new File(getTempDir(), "id3_src_" + UUID.randomUUID().toString() + ".mp3");
+            File outTemp = new File(getTempDir(), "id3_out_" + UUID.randomUUID().toString() + ".mp3");
+            try {
+                Uri targetUri = Uri.parse(uriStr);
+                copyUriToFile(targetUri, srcTemp);
+
+                byte[] coverForTag = null;
+                if (!removeCover) {
+                    if (coverBase64 != null && !coverBase64.isEmpty()) {
+                        String rawB64 = coverBase64.contains(",")
+                            ? coverBase64.substring(coverBase64.indexOf(',') + 1)
+                            : coverBase64;
+                        byte[] decoded = Base64.decode(rawB64, Base64.DEFAULT);
+                        coverForTag = scaleImageToJpeg(decoded, 1000, 90);
+                    } else if (keepExistingCover) {
+                        Mp3Tools.ParsedId3Metadata existing = Mp3Tools.parseAllId3Tags(srcTemp);
+                        if (existing.coverArtBytes != null && existing.coverArtBytes.length > 0) {
+                            coverForTag = scaleImageToJpeg(existing.coverArtBytes, 1000, 90);
+                            if (coverForTag == null) {
+                                coverForTag = existing.coverArtBytes;
+                            }
+                        } else {
+                            MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+                            try {
+                                mmr.setDataSource(srcTemp.getAbsolutePath());
+                                byte[] embedded = mmr.getEmbeddedPicture();
+                                coverForTag = scaleImageToJpeg(embedded, 1000, 90);
+                            } catch (Exception ignored) {
+                            } finally {
+                                try {
+                                    mmr.release();
+                                } catch (Exception ignored) {
+                                }
+                            }
+                        }
+                    }
+                }
+
+                byte[] previewJpeg = coverForTag != null ? scaleImageToJpeg(coverForTag, 512, 86) : null;
+
+                Mp3Tools.writeDeviceId3v23ToFile(
+                    srcTemp,
+                    outTemp,
+                    title != null ? title.trim() : "",
+                    artist != null ? artist.trim() : "",
+                    album != null ? album.trim() : "",
+                    Math.max(0, trackNumber),
+                    year != null ? year.trim() : "",
+                    genre != null ? genre.trim() : "",
+                    coverForTag
+                );
+
+                if (srcTemp.exists()) srcTemp.delete();
+
+                PendingId3Write pending = new PendingId3Write();
+                pending.call = call;
+                pending.targetUri = targetUri;
+                pending.taggedTempFile = outTemp;
+                pending.title = title != null ? title.trim() : "";
+                pending.artist = artist != null ? artist.trim() : "";
+                pending.album = album != null ? album.trim() : "";
+                pending.trackNumber = Math.max(0, trackNumber);
+                pending.year = year != null ? year.trim() : "";
+                pending.previewJpegBytes = previewJpeg;
+
+                if (saveAsCopy) {
+                    if (pendingId3Copy != null && pendingId3Copy.taggedTempFile != null && pendingId3Copy.taggedTempFile.exists()) {
+                        pendingId3Copy.taggedTempFile.delete();
+                    }
+                    pendingId3Copy = pending;
+                    String safeName = (suggestedFileName != null && !suggestedFileName.trim().isEmpty())
+                        ? suggestedFileName.trim()
+                        : "track.mp3";
+                    if (!safeName.toLowerCase(Locale.ROOT).endsWith(".mp3")) {
+                        safeName = safeName + ".mp3";
+                    }
+                    Intent createIntent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    createIntent.addCategory(Intent.CATEGORY_OPENABLE);
+                    createIntent.setType("audio/mpeg");
+                    createIntent.putExtra(Intent.EXTRA_TITLE, safeName);
+                    mainHandler.post(() -> startActivityForResult(call, createIntent, "handleSaveTaggedMp3CopyResult"));
+                    return;
+                }
+
+                try {
+                    writeFileToContentUri(outTemp, targetUri);
+                    if (outTemp.exists()) outTemp.delete();
+                    updateDeviceArtCacheAfterEdit(targetUri, previewJpeg);
+                    notifyMediaStoreUpdated(targetUri, pending);
+                    call.resolve(buildId3WriteResponse(targetUri, false, pending));
+                    return;
+                } catch (SecurityException secEx) {
+                    PendingIntent writePi = null;
+                    try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && "media".equals(targetUri.getAuthority())) {
+                            writePi = MediaStore.createWriteRequest(
+                                getContext().getContentResolver(),
+                                Collections.singletonList(targetUri)
+                            );
+                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && secEx instanceof RecoverableSecurityException) {
+                            writePi = ((RecoverableSecurityException) secEx).getUserAction().getActionIntent();
+                        }
+                    } catch (Exception ignored) {
+                        writePi = null;
+                    }
+
+                    if (writePi != null && writePermissionLauncher != null) {
+                        if (pendingId3Write != null && pendingId3Write.taggedTempFile != null && pendingId3Write.taggedTempFile.exists()) {
+                            pendingId3Write.taggedTempFile.delete();
+                        }
+                        pendingId3Write = pending;
+                        final IntentSenderRequest req = new IntentSenderRequest.Builder(writePi.getIntentSender()).build();
+                        mainHandler.post(() -> {
+                            try {
+                                writePermissionLauncher.launch(req);
+                            } catch (Exception launchEx) {
+                                PendingId3Write p = pendingId3Write;
+                                pendingId3Write = null;
+                                if (p != null && p.taggedTempFile != null && p.taggedTempFile.exists()) {
+                                    p.taggedTempFile.delete();
+                                }
+                                call.reject("PERMISSION_DENIED_READONLY");
+                            }
+                        });
+                        return;
+                    }
+
+                    if (outTemp.exists()) outTemp.delete();
+                    call.reject("PERMISSION_DENIED_READONLY");
+                    return;
+                }
+            } catch (Exception ex) {
+                if (srcTemp.exists()) srcTemp.delete();
+                if (outTemp.exists()) outTemp.delete();
+                call.reject(ex.getMessage() != null ? ex.getMessage() : "Failed to write MP3 ID3 tag");
+            }
+        });
+    }
+
+    private void handleId3WritePermissionResult(ActivityResult result) {
+        PendingId3Write pending = pendingId3Write;
+        pendingId3Write = null;
+        if (pending == null || pending.call == null) return;
+
+        if (result == null || result.getResultCode() != Activity.RESULT_OK) {
+            if (pending.taggedTempFile != null && pending.taggedTempFile.exists()) {
+                pending.taggedTempFile.delete();
+            }
+            pending.call.reject("PERMISSION_DENIED_READONLY");
+            return;
+        }
+
+        workerExecutor.execute(() -> {
+            try {
+                writeFileToContentUri(pending.taggedTempFile, pending.targetUri);
+                updateDeviceArtCacheAfterEdit(pending.targetUri, pending.previewJpegBytes);
+                notifyMediaStoreUpdated(pending.targetUri, pending);
+                pending.call.resolve(buildId3WriteResponse(pending.targetUri, false, pending));
+            } catch (Exception ex) {
+                pending.call.reject("PERMISSION_DENIED_READONLY");
+            } finally {
+                if (pending.taggedTempFile != null && pending.taggedTempFile.exists()) {
+                    pending.taggedTempFile.delete();
+                }
+            }
+        });
+    }
+
+    @ActivityCallback
+    private void handleSaveTaggedMp3CopyResult(PluginCall call, ActivityResult result) {
+        PendingId3Write pending = pendingId3Copy;
+        pendingId3Copy = null;
+        if (pending == null) {
+            if (call != null) call.reject("Write state lost");
+            return;
+        }
+        PluginCall activeCall = pending.call != null ? pending.call : call;
+        if (result == null || result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            if (pending.taggedTempFile != null && pending.taggedTempFile.exists()) {
+                pending.taggedTempFile.delete();
+            }
+            if (activeCall != null) activeCall.reject("Save cancelled");
+            return;
+        }
+
+        Uri destUri = result.getData().getData();
+        workerExecutor.execute(() -> {
+            try {
+                writeFileToContentUri(pending.taggedTempFile, destUri);
+                updateDeviceArtCacheAfterEdit(destUri, pending.previewJpegBytes);
+                if (activeCall != null) {
+                    activeCall.resolve(buildId3WriteResponse(destUri, true, pending));
+                }
+            } catch (Exception ex) {
+                if (activeCall != null) {
+                    activeCall.reject(ex.getMessage() != null ? ex.getMessage() : "Failed to save MP3 copy");
+                }
+            } finally {
+                if (pending.taggedTempFile != null && pending.taggedTempFile.exists()) {
+                    pending.taggedTempFile.delete();
+                }
+            }
         });
     }
 

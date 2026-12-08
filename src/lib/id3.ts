@@ -22,6 +22,9 @@ export interface Id3Metadata {
 }
 
 export interface ParsedId3Metadata {
+  hasId3v2?: boolean;
+  hasId3v1?: boolean;
+  tagVersion?: string;
   title?: string;
   artist?: string;
   album?: string;
@@ -31,6 +34,20 @@ export interface ParsedId3Metadata {
   coverArtBytes?: Uint8Array;
   coverMime?: string;
 }
+
+const ID3V1_GENRES = [
+  'Blues', 'Classic Rock', 'Country', 'Dance', 'Disco', 'Funk', 'Grunge', 'Hip-Hop',
+  'Jazz', 'Metal', 'New Age', 'Oldies', 'Other', 'Pop', 'R&B', 'Rap', 'Reggae', 'Rock',
+  'Techno', 'Industrial', 'Alternative', 'Ska', 'Death Metal', 'Pranks', 'Soundtrack',
+  'Euro-Techno', 'Ambient', 'Trip-Hop', 'Vocal', 'Jazz+Funk', 'Fusion', 'Trance',
+  'Classical', 'Instrumental', 'Acid', 'House', 'Game', 'Sound Clip', 'Gospel', 'Noise',
+  'AlternRock', 'Bass', 'Soul', 'Punk', 'Space', 'Meditative', 'Instrumental Pop',
+  'Instrumental Rock', 'Ethnic', 'Gothic', 'Darkwave', 'Techno-Industrial', 'Electronic',
+  'Pop-Folk', 'Eurodance', 'Dream', 'Southern Rock', 'Comedy', 'Cult', 'Gangsta',
+  'Top 40', 'Christian Rap', 'Pop/Funk', 'Jungle', 'Native American', 'Cabaret',
+  'New Wave', 'Psychadelic', 'Rave', 'Showtunes', 'Trailer', 'Lo-Fi', 'Tribal',
+  'Acid Punk', 'Acid Jazz', 'Polka', 'Retro', 'Musical', 'Rock & Roll', 'Hard Rock',
+];
 
 const MPEG1_BITRATES = [
   0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0,
@@ -380,13 +397,32 @@ function buildApicFrame(imageBytes: Uint8Array, mimeType: string): Uint8Array {
   return frame;
 }
 
-export function buildId3v23Tag(meta: Id3Metadata): Uint8Array {
-  const frames: Uint8Array[] = [
-    buildTextFrame('TIT2', meta.title),
-    buildTextFrame('TPE1', meta.artist || 'DIMENUVEL'),
-    buildTextFrame('TALB', meta.album),
-    buildTextFrame('TRCK', String(meta.trackNumber)),
-  ];
+export interface BuildId3Options {
+  defaultArtistToDimenuvel?: boolean;
+}
+
+export function buildId3v23Tag(
+  meta: Id3Metadata,
+  options: BuildId3Options = { defaultArtistToDimenuvel: true }
+): Uint8Array {
+  const defaultDimenuvel = options.defaultArtistToDimenuvel !== false;
+  const frames: Uint8Array[] = [];
+
+  if (meta.title.trim().length > 0) {
+    frames.push(buildTextFrame('TIT2', meta.title.trim()));
+  }
+  const cleanArtist = meta.artist.trim();
+  if (cleanArtist.length > 0) {
+    frames.push(buildTextFrame('TPE1', cleanArtist));
+  } else if (defaultDimenuvel) {
+    frames.push(buildTextFrame('TPE1', 'DIMENUVEL'));
+  }
+  if (meta.album.trim().length > 0) {
+    frames.push(buildTextFrame('TALB', meta.album.trim()));
+  }
+  if (meta.trackNumber > 0) {
+    frames.push(buildTextFrame('TRCK', String(meta.trackNumber)));
+  }
 
   if (meta.year && meta.year.trim().length > 0) {
     frames.push(buildTextFrame('TYER', meta.year.trim()));
@@ -422,7 +458,33 @@ export function attachId3v23ToMp3(
   alreadyCleanAudio = false
 ): Uint8Array {
   const cleanAudio = alreadyCleanAudio ? mp3Bytes : stripId3Tags(mp3Bytes);
-  const id3Header = buildId3v23Tag(meta);
+  const id3Header = buildId3v23Tag(meta, { defaultArtistToDimenuvel: true });
+  const combined = new Uint8Array(id3Header.length + cleanAudio.length);
+  combined.set(id3Header, 0);
+  combined.set(cleanAudio, id3Header.length);
+  return combined;
+}
+
+export function writeDeviceId3v23ToMp3(
+  mp3Bytes: Uint8Array,
+  meta: Omit<Id3Metadata, 'trackNumber'> & { trackNumber?: number }
+): Uint8Array {
+  const start = getId3v2Size(mp3Bytes);
+  const end = findAudioEndOffset(mp3Bytes, start);
+  const cleanAudio = mp3Bytes.subarray(start, end);
+  const id3Header = buildId3v23Tag(
+    {
+      title: meta.title,
+      artist: meta.artist,
+      album: meta.album,
+      trackNumber: meta.trackNumber ?? 0,
+      year: meta.year,
+      genre: meta.genre,
+      coverArtBytes: meta.coverArtBytes,
+      coverMime: meta.coverMime,
+    },
+    { defaultArtistToDimenuvel: false }
+  );
   const combined = new Uint8Array(id3Header.length + cleanAudio.length);
   combined.set(id3Header, 0);
   combined.set(cleanAudio, id3Header.length);
@@ -528,6 +590,9 @@ export function parseId3v2Tags(bytes: Uint8Array): ParsedId3Metadata {
     return result;
   }
 
+  result.hasId3v2 = true;
+  result.tagVersion = `ID3v2.${majorVersion}`;
+
   const flags = bytes[5];
   const tagPayloadSize =
     ((bytes[6] & 0x7f) << 21) |
@@ -627,4 +692,59 @@ export function parseId3v2Tags(bytes: Uint8Array): ParsedId3Metadata {
 
   return result;
 }
+
+function decodeLatin1Slice(bytes: Uint8Array, start: number, len: number): string {
+  const text = new TextDecoder('iso-8859-1').decode(bytes.subarray(start, start + len));
+  const nul = text.indexOf('\0');
+  return (nul >= 0 ? text.slice(0, nul) : text).trim();
+}
+
+export async function parseId3TagsFromFile(file: File): Promise<ParsedId3Metadata> {
+  const headerSlice = new Uint8Array(await file.slice(0, Math.min(file.size, 10)).arrayBuffer());
+  let headReadLen = Math.min(file.size, 512 * 1024);
+  if (
+    headerSlice.length >= 10 &&
+    headerSlice[0] === 0x49 &&
+    headerSlice[1] === 0x44 &&
+    headerSlice[2] === 0x33
+  ) {
+    const tagSize =
+      ((headerSlice[6] & 0x7f) << 21) |
+      ((headerSlice[7] & 0x7f) << 14) |
+      ((headerSlice[8] & 0x7f) << 7) |
+      (headerSlice[9] & 0x7f);
+    headReadLen = Math.min(file.size, Math.min(16 * 1024 * 1024, 10 + tagSize + 10));
+  }
+
+  const headBytes = new Uint8Array(await file.slice(0, headReadLen).arrayBuffer());
+  const meta = parseId3v2Tags(headBytes);
+
+  if (file.size >= 128) {
+    const tail = new Uint8Array(await file.slice(file.size - 128, file.size).arrayBuffer());
+    if (tail.length === 128 && tail[0] === 0x54 && tail[1] === 0x41 && tail[2] === 0x47) {
+      meta.hasId3v1 = true;
+      if (!meta.hasId3v2) {
+        meta.tagVersion = 'ID3v1';
+      }
+      const v1Title = decodeLatin1Slice(tail, 3, 30);
+      const v1Artist = decodeLatin1Slice(tail, 33, 30);
+      const v1Album = decodeLatin1Slice(tail, 63, 30);
+      const v1Year = decodeLatin1Slice(tail, 93, 4);
+      if (!meta.title && v1Title) meta.title = v1Title;
+      if (!meta.artist && v1Artist) meta.artist = v1Artist;
+      if (!meta.album && v1Album) meta.album = v1Album;
+      if (!meta.year && v1Year) meta.year = v1Year;
+      if (!meta.trackNumber && tail[125] === 0 && tail[126] > 0) {
+        meta.trackNumber = tail[126];
+      }
+      const genreIdx = tail[127];
+      if (!meta.genre && genreIdx < ID3V1_GENRES.length) {
+        meta.genre = ID3V1_GENRES[genreIdx];
+      }
+    }
+  }
+
+  return meta;
+}
+
 

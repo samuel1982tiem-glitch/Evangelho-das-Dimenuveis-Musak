@@ -73,6 +73,29 @@ export interface NativeDeviceTrack {
   artworkDataUrl?: string;
 }
 
+export interface NativeDeviceId3ReadResult {
+  hasId3Tag: boolean;
+  tagVersion: string;
+  title: string;
+  artist: string;
+  album: string;
+  trackNumber: number | null;
+  year: string;
+  genre: string;
+  artworkDataUrl: string | null;
+}
+
+export interface NativeDeviceId3WriteResult {
+  savedUri: string;
+  savedAsCopy: boolean;
+  title: string;
+  artist: string;
+  album: string;
+  trackNumber: number;
+  year: string;
+  artworkDataUrl: string | null;
+}
+
 export interface MusakNativePlugin {
   checkNotificationPermission(): Promise<{ granted: boolean }>;
   ensureNotificationPermission(): Promise<{ granted: boolean }>;
@@ -130,6 +153,21 @@ export interface MusakNativePlugin {
     audioFileName?: string;
     maxSize?: number;
   }): Promise<{ artworkDataUrl: string | null }>;
+  readDeviceMp3Id3Tag(options: { uri: string }): Promise<NativeDeviceId3ReadResult>;
+  writeDeviceMp3Id3Tag(options: {
+    uri: string;
+    title: string;
+    artist: string;
+    album: string;
+    trackNumber: number;
+    year: string;
+    genre: string;
+    coverBase64?: string;
+    removeCover?: boolean;
+    keepExistingCover?: boolean;
+    saveAsCopy?: boolean;
+    suggestedFileName?: string;
+  }): Promise<NativeDeviceId3WriteResult>;
   pickZipFile(): Promise<NativePickedZip>;
   importLibraryZip(options: { jobId: string; sourceUri: string }): Promise<NativeZipImportResult>;
   cancelZipImport(options: { jobId: string }): Promise<void>;

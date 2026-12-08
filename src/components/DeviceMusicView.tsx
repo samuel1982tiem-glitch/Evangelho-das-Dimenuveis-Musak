@@ -6,6 +6,7 @@ import {
   RefreshCw,
   Search,
   Shuffle,
+  Tag,
   Volume2,
   X,
 } from 'lucide-react';
@@ -93,6 +94,19 @@ interface DeviceMusicViewProps {
   onWebFilesSelected: (files: FileList | null) => void;
   onPlayTrack: (track: DeviceTrack, queueTracks: DeviceTrack[]) => void;
   onPlayAll: (queueTracks: DeviceTrack[], shuffle: boolean) => void;
+  onEditId3: (track: DeviceTrack) => void;
+}
+
+function isMp3Track(track: DeviceTrack): boolean {
+  const fileName = (track.fileName || '').toLowerCase();
+  const uri = (track.uri || '').toLowerCase();
+  const mime = (track.file?.type || '').toLowerCase();
+  return (
+    fileName.endsWith('.mp3') ||
+    uri.endsWith('.mp3') ||
+    mime === 'audio/mpeg' ||
+    mime === 'audio/mp3'
+  );
 }
 
 function normalizeSearch(value: string): string {
@@ -116,6 +130,7 @@ export function DeviceMusicView({
   onWebFilesSelected,
   onPlayTrack,
   onPlayAll,
+  onEditId3,
 }: DeviceMusicViewProps) {
   const [query, setQuery] = useState('');
   const webFilesInputRef = useRef<HTMLInputElement | null>(null);
@@ -383,6 +398,7 @@ export function DeviceMusicView({
         <div className="rounded-2xl bg-white dark:bg-[#16191F] border border-black/8 dark:border-white/8 divide-y divide-black/6 dark:divide-white/6 overflow-hidden">
           {filteredTracks.map((tr) => {
             const isCurrent = tr.id === activeTrackId;
+            const isMp3 = isMp3Track(tr);
             const metaParts = [
               tr.artist || t.deviceUnknownArtist,
               tr.albumTitle,
@@ -391,40 +407,58 @@ export function DeviceMusicView({
             ].filter(Boolean);
 
             return (
-              <button
+              <div
                 key={tr.id}
-                type="button"
-                onClick={() => onPlayTrack(tr, filteredTracks)}
-                className={`w-full min-h-[58px] px-3 sm:px-4 py-2.5 flex items-center gap-3 text-left transition-colors hover:bg-black/3 dark:hover:bg-white/3 ${
+                className={`min-h-[58px] px-3 sm:px-4 py-2 flex items-center gap-2 transition-colors hover:bg-black/3 dark:hover:bg-white/3 ${
                   isCurrent ? 'bg-[#1D4ED8]/6 dark:bg-[#3B82F6]/10' : ''
                 }`}
               >
-                <DeviceTrackThumbnail track={tr} />
+                <button
+                  type="button"
+                  onClick={() => onPlayTrack(tr, filteredTracks)}
+                  className="min-w-0 flex-1 py-1 flex items-center gap-3 text-left"
+                >
+                  <DeviceTrackThumbnail track={tr} />
 
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <div
-                    className={`text-sm font-medium break-words leading-snug ${
-                      isCurrent ? 'text-[#1D4ED8] dark:text-[#60A5FA]' : ''
-                    }`}
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div
+                      className={`text-sm font-medium break-words leading-snug ${
+                        isCurrent ? 'text-[#1D4ED8] dark:text-[#60A5FA]' : ''
+                      }`}
+                    >
+                      {tr.title}
+                    </div>
+                    <div className="text-xs text-[#6B7280] dark:text-[#9CA3AF] break-words leading-snug">
+                      {metaParts.join(' · ')}
+                    </div>
+                  </div>
+                </button>
+
+                {isMp3 && (
+                  <button
+                    type="button"
+                    onClick={() => onEditId3(tr)}
+                    aria-label={`${t.id3EditButton} — ${tr.title}`}
+                    className="min-h-[38px] px-2.5 py-1.5 rounded-lg border border-black/12 dark:border-white/12 text-xs font-medium text-[#4B5563] dark:text-[#D1D5DB] hover:bg-black/5 dark:hover:bg-white/5 hover:border-[#1D4ED8]/40 dark:hover:border-[#60A5FA]/40 flex items-center gap-1.5 shrink-0 transition-colors"
                   >
-                    {tr.title}
-                  </div>
-                  <div className="text-xs text-[#6B7280] dark:text-[#9CA3AF] break-words leading-snug">
-                    {metaParts.join(' · ')}
-                  </div>
-                </div>
+                    <Tag size={13} className="shrink-0" />
+                    <span>{t.id3EditButton}</span>
+                  </button>
+                )}
 
-                <span
-                  className={`w-9 h-9 flex items-center justify-center rounded-lg shrink-0 ${
+                <button
+                  type="button"
+                  onClick={() => onPlayTrack(tr, filteredTracks)}
+                  aria-label={`${t.play} ${tr.title}`}
+                  className={`w-10 h-10 flex items-center justify-center rounded-lg shrink-0 ${
                     isCurrent
                       ? 'text-[#1D4ED8] dark:text-[#60A5FA]'
                       : 'text-[#9CA3AF] dark:text-[#6B7280]'
                   }`}
-                  aria-hidden="true"
                 >
                   {isCurrent && isPlaying ? <Volume2 size={18} /> : <Play size={16} />}
-                </span>
-              </button>
+                </button>
+              </div>
             );
           })}
         </div>

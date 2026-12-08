@@ -59,6 +59,9 @@ public final class Mp3Tools {
     }
 
     public static final class ParsedId3Metadata {
+        public boolean hasId3v2;
+        public boolean hasId3v1;
+        public String tagVersion = "";
         public String title;
         public String artist;
         public String album;
@@ -68,6 +71,20 @@ public final class Mp3Tools {
         public byte[] coverArtBytes;
         public String coverMime;
     }
+
+    private static final String[] ID3V1_GENRES = {
+        "Blues", "Classic Rock", "Country", "Dance", "Disco", "Funk", "Grunge", "Hip-Hop",
+        "Jazz", "Metal", "New Age", "Oldies", "Other", "Pop", "R&B", "Rap", "Reggae", "Rock",
+        "Techno", "Industrial", "Alternative", "Ska", "Death Metal", "Pranks", "Soundtrack",
+        "Euro-Techno", "Ambient", "Trip-Hop", "Vocal", "Jazz+Funk", "Fusion", "Trance",
+        "Classical", "Instrumental", "Acid", "House", "Game", "Sound Clip", "Gospel", "Noise",
+        "AlternRock", "Bass", "Soul", "Punk", "Space", "Meditative", "Instrumental Pop",
+        "Instrumental Rock", "Ethnic", "Gothic", "Darkwave", "Techno-Industrial", "Electronic",
+        "Pop-Folk", "Eurodance", "Dream", "Southern Rock", "Comedy", "Cult", "Gangsta",
+        "Top 40", "Christian Rap", "Pop/Funk", "Jungle", "Native American", "Cabaret",
+        "New Wave", "Psychadelic", "Rave", "Showtunes", "Trailer", "Lo-Fi", "Tribal",
+        "Acid Punk", "Acid Jazz", "Polka", "Retro", "Musical", "Rock & Roll", "Hard Rock"
+    };
 
     private Mp3Tools() {}
 
@@ -320,7 +337,25 @@ public final class Mp3Tools {
         Inspection info = inspectMp3File(rawMp3);
         int start = info.isValidMp3 ? info.audioStartOffset : 0;
         int end = info.isValidMp3 ? info.audioEndOffset : (int) rawMp3.length();
-        writeId3v23SliceToFile(rawMp3, outFile, start, end, title, artist, album, trackNumber, year, genre, coverJpegBytes);
+        writeId3v23SliceToFile(rawMp3, outFile, start, end, title, artist, album, trackNumber, year, genre, coverJpegBytes, true);
+    }
+
+    public static void writeDeviceId3v23ToFile(
+        File sourceMp3,
+        File outFile,
+        String title,
+        String artist,
+        String album,
+        int trackNumber,
+        String year,
+        String genre,
+        byte[] coverJpegBytes
+    ) throws IOException {
+        byte[] fileBytes = readFileBytes(sourceMp3);
+        Inspection info = inspectMp3Bytes(fileBytes);
+        int start = info.isValidMp3 ? info.audioStartOffset : getId3v2Size(fileBytes);
+        int end = info.isValidMp3 ? info.audioEndOffset : findAudioEndOffset(fileBytes, start);
+        writeId3v23SliceToFile(sourceMp3, outFile, start, end, title, artist, album, trackNumber, year, genre, coverJpegBytes, false);
     }
 
     public static void writeId3v23SliceToFile(
@@ -336,7 +371,24 @@ public final class Mp3Tools {
         String genre,
         byte[] coverJpegBytes
     ) throws IOException {
-        byte[] id3Tag = buildId3v23Tag(title, artist, album, trackNumber, year, genre, coverJpegBytes);
+        writeId3v23SliceToFile(sourceMp3, outFile, audioStartOffset, audioEndOffset, title, artist, album, trackNumber, year, genre, coverJpegBytes, true);
+    }
+
+    public static void writeId3v23SliceToFile(
+        File sourceMp3,
+        File outFile,
+        int audioStartOffset,
+        int audioEndOffset,
+        String title,
+        String artist,
+        String album,
+        int trackNumber,
+        String year,
+        String genre,
+        byte[] coverJpegBytes,
+        boolean defaultArtistToDimenuvel
+    ) throws IOException {
+        byte[] id3Tag = buildId3v23Tag(title, artist, album, trackNumber, year, genre, coverJpegBytes, defaultArtistToDimenuvel);
         long fileLen = sourceMp3.length();
         long start = Math.max(0L, Math.min(audioStartOffset, fileLen));
         long end = Math.max(start, Math.min(audioEndOffset, fileLen));
@@ -374,13 +426,25 @@ public final class Mp3Tools {
         int trackNumber,
         String year,
         String genre,
-        byte[] coverJpegBytes
+        byte[] coverJpegBytes,
+        boolean defaultArtistToDimenuvel
     ) throws IOException {
         List<byte[]> frames = new ArrayList<>();
-        frames.add(buildTextFrame("TIT2", title));
-        frames.add(buildTextFrame("TPE1", artist != null && !artist.isEmpty() ? artist : "DIMENUVEL"));
-        frames.add(buildTextFrame("TALB", album));
-        frames.add(buildTextFrame("TRCK", String.valueOf(trackNumber)));
+        if (title != null && !title.trim().isEmpty()) {
+            frames.add(buildTextFrame("TIT2", title.trim()));
+        }
+        String cleanArtist = artist != null ? artist.trim() : "";
+        if (!cleanArtist.isEmpty()) {
+            frames.add(buildTextFrame("TPE1", cleanArtist));
+        } else if (defaultArtistToDimenuvel) {
+            frames.add(buildTextFrame("TPE1", "DIMENUVEL"));
+        }
+        if (album != null && !album.trim().isEmpty()) {
+            frames.add(buildTextFrame("TALB", album.trim()));
+        }
+        if (trackNumber > 0) {
+            frames.add(buildTextFrame("TRCK", String.valueOf(trackNumber)));
+        }
         if (year != null && !year.trim().isEmpty()) {
             frames.add(buildTextFrame("TYER", year.trim()));
         }
@@ -451,6 +515,69 @@ public final class Mp3Tools {
         out.write(v & 0xFF);
     }
 
+    private static String decodeLatin1Field(byte[] bytes, int offset, int length) {
+        String raw = new String(bytes, offset, length, StandardCharsets.ISO_8859_1);
+        int nullIdx = raw.indexOf('\0');
+        if (nullIdx >= 0) raw = raw.substring(0, nullIdx);
+        return raw.trim();
+    }
+
+    public static ParsedId3Metadata parseAllId3Tags(File file) throws IOException {
+        ParsedId3Metadata meta = parseId3v2Tags(file);
+        long fileLen = file.length();
+        if (fileLen >= 128L) {
+            byte[] tail = new byte[128];
+            try (FileInputStream fis = new FileInputStream(file)) {
+                long toSkip = fileLen - 128L;
+                while (toSkip > 0) {
+                    long s = fis.skip(toSkip);
+                    if (s <= 0) {
+                        if (fis.read() == -1) break;
+                        toSkip -= 1;
+                    } else {
+                        toSkip -= s;
+                    }
+                }
+                int pos = 0;
+                while (pos < 128) {
+                    int n = fis.read(tail, pos, 128 - pos);
+                    if (n < 0) break;
+                    pos += n;
+                }
+                if (pos == 128 && tail[0] == 'T' && tail[1] == 'A' && tail[2] == 'G') {
+                    meta.hasId3v1 = true;
+                    if (!meta.hasId3v2) {
+                        meta.tagVersion = "ID3v1";
+                    }
+                    String v1Title = decodeLatin1Field(tail, 3, 30);
+                    String v1Artist = decodeLatin1Field(tail, 33, 30);
+                    String v1Album = decodeLatin1Field(tail, 63, 30);
+                    String v1Year = decodeLatin1Field(tail, 93, 4);
+                    if ((meta.title == null || meta.title.isEmpty()) && !v1Title.isEmpty()) {
+                        meta.title = v1Title;
+                    }
+                    if ((meta.artist == null || meta.artist.isEmpty()) && !v1Artist.isEmpty()) {
+                        meta.artist = v1Artist;
+                    }
+                    if ((meta.album == null || meta.album.isEmpty()) && !v1Album.isEmpty()) {
+                        meta.album = v1Album;
+                    }
+                    if ((meta.year == null || meta.year.isEmpty()) && !v1Year.isEmpty()) {
+                        meta.year = v1Year;
+                    }
+                    if (meta.trackNumber <= 0 && tail[125] == 0 && (tail[126] & 0xFF) > 0) {
+                        meta.trackNumber = tail[126] & 0xFF;
+                    }
+                    int genreIdx = tail[127] & 0xFF;
+                    if ((meta.genre == null || meta.genre.isEmpty()) && genreIdx < ID3V1_GENRES.length) {
+                        meta.genre = ID3V1_GENRES[genreIdx];
+                    }
+                }
+            }
+        }
+        return meta;
+    }
+
     public static ParsedId3Metadata parseId3v2Tags(File file) throws IOException {
         try (FileInputStream fis = new FileInputStream(file)) {
             byte[] header = new byte[10];
@@ -492,6 +619,8 @@ public final class Mp3Tools {
         if (majorVersion < 2 || majorVersion > 4) {
             return meta;
         }
+        meta.hasId3v2 = true;
+        meta.tagVersion = "ID3v2." + majorVersion;
         int flags = bytes[5] & 0xFF;
         int tagPayloadSize = ((bytes[6] & 0x7F) << 21)
             | ((bytes[7] & 0x7F) << 14)

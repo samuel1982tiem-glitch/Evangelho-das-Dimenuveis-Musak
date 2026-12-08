@@ -6,7 +6,6 @@ type LibraryMode = 'albums' | 'device';
 interface HomeStageProps {
   libraryMode: LibraryMode;
   albumsCount: number;
-  tracksCount: number;
   deviceTracksCount: number;
   t: TranslationDictionary;
   onCreateAlbum: () => void;
@@ -16,7 +15,6 @@ interface HomeStageProps {
 export function HomeStage({
   libraryMode,
   albumsCount,
-  tracksCount,
   deviceTracksCount,
   t,
   onCreateAlbum,
@@ -41,14 +39,6 @@ export function HomeStage({
         </svg>
 
         <div className="relative space-y-2.5 max-w-2xl">
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-medium text-[#1D4ED8] dark:text-[#60A5FA]">
-            <span>{t.homeHeroKicker}</span>
-            <span aria-hidden="true" className="text-[#9CA3AF] dark:text-[#6B7280]">·</span>
-            <span className="font-mono-tabular text-[#4B5563] dark:text-[#9CA3AF]">
-              {t.albumsCount(albumsCount)} · {t.tracksCount(tracksCount)}
-            </span>
-          </div>
-
           <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight leading-tight text-[#111318] dark:text-[#F8FAFC] text-balance">
             {t.homeHeroTitle}
           </h1>

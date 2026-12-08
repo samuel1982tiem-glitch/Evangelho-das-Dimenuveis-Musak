@@ -181,6 +181,25 @@ export interface TranslationDictionary {
   createAlbumButtonTitle: string;
   createAlbumButtonDesc: string;
   deviceSongsButtonDesc: string;
+  id3EditButton: string;
+  id3CreateButton: string;
+  id3ModalEditTitle: string;
+  id3ModalCreateTitle: string;
+  id3ExistingTagBadge: (version: string) => string;
+  id3NoTagBadge: string;
+  id3ReadingTag: string;
+  id3ArtistLabel: string;
+  id3ArtistPlaceholder: string;
+  id3AlbumPlaceholder: string;
+  id3TrackNumberOptionalLabel: string;
+  id3SaveTag: string;
+  id3CreateTag: string;
+  id3Saving: string;
+  id3SaveSuccess: string;
+  id3SavedCopySuccess: string;
+  id3PermissionReadOnlyError: string;
+  id3SaveAsCopyButton: string;
+  id3WebSaveNote: string;
 }
 
 const en: TranslationDictionary = {
@@ -382,6 +401,28 @@ const en: TranslationDictionary = {
   createAlbumButtonTitle: 'Create Album',
   createAlbumButtonDesc: 'New album with cover art, tracklist, and 320 kbps audio',
   deviceSongsButtonDesc: 'Search and play any song stored on your device',
+  id3EditButton: 'ID3',
+  id3CreateButton: 'ID3',
+  id3ModalEditTitle: 'Edit MP3 ID3 Tag',
+  id3ModalCreateTitle: 'Create MP3 ID3 Tag',
+  id3ExistingTagBadge: (version) =>
+    version ? `Existing ${version} tag found` : 'Existing ID3 tag found',
+  id3NoTagBadge: 'No ID3 tag found — saving will create a new ID3v2.3 tag.',
+  id3ReadingTag: 'Reading MP3 ID3 tag…',
+  id3ArtistLabel: 'Artist',
+  id3ArtistPlaceholder: 'e.g. Artist or band name',
+  id3AlbumPlaceholder: 'e.g. Album title',
+  id3TrackNumberOptionalLabel: 'Track number (optional)',
+  id3SaveTag: 'Save ID3 Tag',
+  id3CreateTag: 'Create ID3 Tag',
+  id3Saving: 'Writing ID3v2.3 tag…',
+  id3SaveSuccess: 'ID3v2.3 tag saved to MP3.',
+  id3SavedCopySuccess: 'Tagged MP3 copy saved successfully.',
+  id3PermissionReadOnlyError:
+    'Android did not allow overwriting this original file directly. You can save a tagged copy instead.',
+  id3SaveAsCopyButton: 'Save Tagged MP3 Copy',
+  id3WebSaveNote:
+    'In browser mode, saving updates the track in the player and downloads the tagged MP3 file.',
 };
 
 const ptBR: TranslationDictionary = {
@@ -583,6 +624,28 @@ const ptBR: TranslationDictionary = {
   createAlbumButtonTitle: 'Criar Álbum',
   createAlbumButtonDesc: 'Novo álbum com capa, ordem e áudio em 320 kbps',
   deviceSongsButtonDesc: 'Pesquise e toque qualquer música salva no aparelho',
+  id3EditButton: 'ID3',
+  id3CreateButton: 'ID3',
+  id3ModalEditTitle: 'Editar Tag ID3 do MP3',
+  id3ModalCreateTitle: 'Criar Tag ID3 no MP3',
+  id3ExistingTagBadge: (version) =>
+    version ? `Tag ${version} encontrada no arquivo` : 'Tag ID3 encontrada no arquivo',
+  id3NoTagBadge: 'Nenhuma tag ID3 encontrada — salvar criará uma nova tag ID3v2.3.',
+  id3ReadingTag: 'Lendo tag ID3 do MP3…',
+  id3ArtistLabel: 'Artista',
+  id3ArtistPlaceholder: 'ex.: Nome do artista ou banda',
+  id3AlbumPlaceholder: 'ex.: Título do álbum',
+  id3TrackNumberOptionalLabel: 'Número da faixa (opcional)',
+  id3SaveTag: 'Salvar Tag ID3',
+  id3CreateTag: 'Criar Tag ID3',
+  id3Saving: 'Gravando tag ID3v2.3…',
+  id3SaveSuccess: 'Tag ID3v2.3 salva no arquivo MP3.',
+  id3SavedCopySuccess: 'Cópia do MP3 com tag salva com sucesso.',
+  id3PermissionReadOnlyError:
+    'O Android não permitiu sobrescrever o arquivo original diretamente. Você pode salvar uma cópia com a tag.',
+  id3SaveAsCopyButton: 'Salvar Cópia MP3 com Tag',
+  id3WebSaveNote:
+    'No navegador, salvar atualiza a faixa no reprodutor e baixa o arquivo MP3 com a tag.',
 };
 
 export const translations: Record<Language, TranslationDictionary> = {
