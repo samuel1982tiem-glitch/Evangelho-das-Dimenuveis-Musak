@@ -37,6 +37,7 @@ export interface NativeConversionResult {
   channels: number;
   reencoded: boolean;
   fileSizeBytes: number;
+  extractedArtworkId?: string;
 }
 
 export interface NativePlaybackState {
@@ -69,6 +70,7 @@ export interface NativeDeviceTrack {
   durationSec: number;
   uri: string;
   fileName: string;
+  artworkDataUrl?: string;
 }
 
 export interface MusakNativePlugin {
@@ -123,6 +125,11 @@ export interface MusakNativePlugin {
   checkDeviceAudioPermission(): Promise<{ granted: boolean }>;
   scanDeviceAudio(): Promise<{ granted: boolean; tracks: NativeDeviceTrack[] }>;
   pickMultipleAudioFiles(): Promise<{ tracks: NativeDeviceTrack[] }>;
+  getDeviceAudioArtwork(options: {
+    uri?: string;
+    audioFileName?: string;
+    maxSize?: number;
+  }): Promise<{ artworkDataUrl: string | null }>;
   pickZipFile(): Promise<NativePickedZip>;
   importLibraryZip(options: { jobId: string; sourceUri: string }): Promise<NativeZipImportResult>;
   cancelZipImport(options: { jobId: string }): Promise<void>;

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FolderOpen,
   Music,
@@ -11,9 +11,74 @@ import {
 } from 'lucide-react';
 import type { TranslationDictionary } from '../i18n/translations';
 import type { DeviceTrack } from '../types/musak';
+import { fetchNativeArtwork, getCachedNativeArtwork } from '../lib/deviceArtworkLoader';
 import { isAndroidNative } from '../lib/nativeBridge';
 import { ArtworkBox } from './ArtworkBox';
 import { formatDuration } from './NowPlayingView';
+
+function DeviceTrackThumbnail({ track }: { track: DeviceTrack }) {
+  const cacheKey = track.uri ? `uri:${track.uri}` : '';
+  const initialCached = cacheKey ? getCachedNativeArtwork(cacheKey) : undefined;
+  const [lazySrc, setLazySrc] = useState<string | undefined>(
+    track.artworkDataUrl || (initialCached ?? undefined)
+  );
+  const holderRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (track.artworkDataUrl) {
+      setLazySrc(track.artworkDataUrl);
+      return;
+    }
+    if (!isAndroidNative() || !track.uri) return;
+
+    const cached = getCachedNativeArtwork(`uri:${track.uri}`);
+    if (cached !== undefined) {
+      setLazySrc(cached ?? undefined);
+      return;
+    }
+
+    const el = holderRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      let active = true;
+      void fetchNativeArtwork({ uri: track.uri, maxSize: 256 }, false).then((url) => {
+        if (active && url) setLazySrc(url);
+      });
+      return () => {
+        active = false;
+      };
+    }
+
+    let cancelled = false;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          observer.disconnect();
+          void fetchNativeArtwork({ uri: track.uri, maxSize: 256 }, false).then((url) => {
+            if (!cancelled && url) setLazySrc(url);
+          });
+        }
+      },
+      { rootMargin: '180px' }
+    );
+    observer.observe(el);
+
+    return () => {
+      cancelled = true;
+      observer.disconnect();
+    };
+  }, [track.artworkDataUrl, track.uri]);
+
+  return (
+    <div ref={holderRef} className="shrink-0">
+      <ArtworkBox
+        directSrc={track.artworkDataUrl || lazySrc}
+        alt={track.title}
+        className="w-11 h-11 rounded-lg"
+        iconSize={18}
+      />
+    </div>
+  );
+}
 
 interface DeviceMusicViewProps {
   deviceTracks: DeviceTrack[];
@@ -334,12 +399,7 @@ export function DeviceMusicView({
                   isCurrent ? 'bg-[#1D4ED8]/6 dark:bg-[#3B82F6]/10' : ''
                 }`}
               >
-                <ArtworkBox
-                  directSrc={tr.artworkDataUrl}
-                  alt={tr.title}
-                  className="w-11 h-11 rounded-lg"
-                  iconSize={18}
-                />
+                <DeviceTrackThumbnail track={tr} />
 
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <div

@@ -67,6 +67,7 @@ export interface ConvertAndStoreResult {
   sourceFormat: SourceAudioFormat;
   reencoded: boolean;
   fileSizeBytes: number;
+  extractedArtworkId?: string;
 }
 
 function throwIfAborted(signal: AbortSignal): void {

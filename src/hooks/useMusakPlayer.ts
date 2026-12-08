@@ -9,6 +9,7 @@ import type {
   Track,
 } from '../types/musak';
 import { EQUALIZER_BANDS } from '../lib/equalizer';
+import { fetchNativeArtwork } from '../lib/deviceArtworkLoader';
 import { isAndroidNative, MusakNative } from '../lib/nativeBridge';
 import { readArtworkDataUrl, readAudioPlaybackUrl } from '../lib/storage';
 
@@ -29,10 +30,12 @@ export function useMusakPlayer(
   tracks: Track[],
   equalizer: EqualizerSettings,
   deviceTracks: DeviceTrack[] = [],
-  appName = 'Evangelho de Musak'
+  appName = 'Evangelho de Musak',
+  onDeviceArtworkResolved?: (trackId: string, artworkDataUrl: string) => void
 ) {
   const [state, setState] = useState<PlaybackState>(INITIAL_STATE);
   const [shuffledOrder, setShuffledOrder] = useState<string[]>([]);
+  const [resolvedArtMap, setResolvedArtMap] = useState<Record<string, string>>({});
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const activeObjectUrlRef = useRef<string | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -44,6 +47,7 @@ export function useMusakPlayer(
   const albumsRef = useRef<Album[]>(albums);
   const deviceTracksRef = useRef<DeviceTrack[]>(deviceTracks);
   const appNameRef = useRef<string>(appName);
+  const onDeviceArtworkResolvedRef = useRef(onDeviceArtworkResolved);
   const shuffledOrderRef = useRef<string[]>(shuffledOrder);
 
   stateRef.current = state;
@@ -51,6 +55,7 @@ export function useMusakPlayer(
   albumsRef.current = albums;
   deviceTracksRef.current = deviceTracks;
   appNameRef.current = appName;
+  onDeviceArtworkResolvedRef.current = onDeviceArtworkResolved;
   shuffledOrderRef.current = shuffledOrder;
   eqSettingsRef.current = equalizer;
 
@@ -137,6 +142,10 @@ export function useMusakPlayer(
 
   const currentDisplayTrack: PlayerDisplayTrack | null = useMemo(() => {
     if (currentTrack) {
+      const effectiveArtworkId = currentTrack.artworkId || currentAlbum?.artworkId;
+      const fallbackEmbeddedUrl = !effectiveArtworkId
+        ? resolvedArtMap[`file:${currentTrack.audioFileName}`]
+        : undefined;
       return {
         id: currentTrack.id,
         title: currentTrack.title,
@@ -144,24 +153,63 @@ export function useMusakPlayer(
         albumTitle: currentAlbum?.title || appName,
         durationSec: currentTrack.durationSec,
         bitrateLabel: `${currentTrack.bitrateKbps} kbps MP3`,
-        artworkId: currentTrack.artworkId || currentAlbum?.artworkId,
+        artworkId: effectiveArtworkId,
+        artworkDataUrl: fallbackEmbeddedUrl,
         sourceTrack: currentTrack,
         isDeviceTrack: false,
       };
     }
     if (currentDeviceTrack) {
+      const resolvedUrl = currentDeviceTrack.uri
+        ? resolvedArtMap[`uri:${currentDeviceTrack.uri}`]
+        : undefined;
       return {
         id: currentDeviceTrack.id,
         title: currentDeviceTrack.title,
         artist: currentDeviceTrack.artist,
         albumTitle: currentDeviceTrack.albumTitle,
         durationSec: currentDeviceTrack.durationSec,
-        artworkDataUrl: currentDeviceTrack.artworkDataUrl,
+        artworkDataUrl: currentDeviceTrack.artworkDataUrl || resolvedUrl,
         isDeviceTrack: true,
       };
     }
     return null;
-  }, [currentTrack, currentAlbum, currentDeviceTrack, appName]);
+  }, [currentTrack, currentAlbum, currentDeviceTrack, appName, resolvedArtMap]);
+
+  useEffect(() => {
+    if (!isAndroidNative()) return;
+    let cancelled = false;
+
+    if (currentDeviceTrack && currentDeviceTrack.uri && !currentDeviceTrack.artworkDataUrl) {
+      const cacheKey = `uri:${currentDeviceTrack.uri}`;
+      if (!resolvedArtMap[cacheKey]) {
+        void fetchNativeArtwork({ uri: currentDeviceTrack.uri, maxSize: 512 }, true).then((url) => {
+          if (cancelled || !url) return;
+          setResolvedArtMap((prev) => (prev[cacheKey] === url ? prev : { ...prev, [cacheKey]: url }));
+          onDeviceArtworkResolvedRef.current?.(currentDeviceTrack.id, url);
+        });
+      }
+    } else if (
+      currentTrack &&
+      !currentTrack.artworkId &&
+      !currentAlbum?.artworkId &&
+      currentTrack.audioFileName
+    ) {
+      const cacheKey = `file:${currentTrack.audioFileName}`;
+      if (!resolvedArtMap[cacheKey]) {
+        void fetchNativeArtwork({ audioFileName: currentTrack.audioFileName, maxSize: 512 }, true).then(
+          (url) => {
+            if (cancelled || !url) return;
+            setResolvedArtMap((prev) => (prev[cacheKey] === url ? prev : { ...prev, [cacheKey]: url }));
+          }
+        );
+      }
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentDeviceTrack, currentTrack, currentAlbum, resolvedArtMap]);
 
   const loadWebAudioAnyTrack = useCallback(
     async (itemId: string, autoPlay: boolean) => {

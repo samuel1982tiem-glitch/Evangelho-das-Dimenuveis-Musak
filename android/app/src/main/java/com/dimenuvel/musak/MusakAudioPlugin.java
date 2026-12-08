@@ -26,6 +26,7 @@ import android.os.Looper;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.util.Base64;
+import android.util.Size;
 import androidx.activity.result.ActivityResult;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
@@ -55,6 +56,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
@@ -83,7 +85,9 @@ import java.util.zip.ZipFile;
 )
 public class MusakAudioPlugin extends Plugin {
     private final ExecutorService workerExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService artworkExecutor = Executors.newFixedThreadPool(2);
     private final Set<String> cancelledJobs = Collections.newSetFromMap(new ConcurrentHashMap<>());
+    private final Set<String> noArtworkUris = Collections.newSetFromMap(new ConcurrentHashMap<>());
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private MediaController mediaController;
@@ -108,6 +112,130 @@ public class MusakAudioPlugin extends Plugin {
         return dir;
     }
 
+    private File getDeviceArtCacheDir() {
+        File dir = new File(getContext().getCacheDir(), "musak_device_art");
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+
+    private static String sha256Hex(String input) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(input.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                sb.append(String.format(Locale.ROOT, "%02x", b));
+            }
+            return sb.toString();
+        } catch (Exception ex) {
+            return Integer.toHexString(input.hashCode());
+        }
+    }
+
+    private static byte[] scaleImageToJpeg(byte[] rawBytes, int maxSizePx, int quality) {
+        if (rawBytes == null || rawBytes.length == 0) return null;
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.length, bounds);
+            int w = bounds.outWidth;
+            int h = bounds.outHeight;
+            if (w <= 0 || h <= 0) return null;
+
+            int sampleSize = 1;
+            while ((w / sampleSize) > maxSizePx * 2 || (h / sampleSize) > maxSizePx * 2) {
+                sampleSize *= 2;
+            }
+            BitmapFactory.Options decodeOpts = new BitmapFactory.Options();
+            decodeOpts.inSampleSize = sampleSize;
+            Bitmap decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.length, decodeOpts);
+            if (decoded == null) return null;
+
+            Bitmap scaled = decoded;
+            int dw = decoded.getWidth();
+            int dh = decoded.getHeight();
+            if (dw > maxSizePx || dh > maxSizePx) {
+                float ratio = Math.min((float) maxSizePx / dw, (float) maxSizePx / dh);
+                int nw = Math.max(1, Math.round(dw * ratio));
+                int nh = Math.max(1, Math.round(dh * ratio));
+                scaled = Bitmap.createScaledBitmap(decoded, nw, nh, true);
+                if (scaled != decoded) decoded.recycle();
+            }
+
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            scaled.compress(Bitmap.CompressFormat.JPEG, quality, out);
+            scaled.recycle();
+            return out.toByteArray();
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    private byte[] extractScaledArtworkJpeg(Uri audioUri, int maxSizePx, boolean allowLoad) {
+        if (audioUri == null) return null;
+        String keyStr = audioUri.toString();
+        String cacheName = sha256Hex(keyStr) + ".jpg";
+        File cached = new File(getDeviceArtCacheDir(), cacheName);
+        if (cached.exists() && cached.length() > 0) {
+            try {
+                return Mp3Tools.readFileBytes(cached);
+            } catch (Exception ignored) {
+            }
+        }
+        if (!allowLoad || noArtworkUris.contains(keyStr)) {
+            return null;
+        }
+
+        byte[] rawEmbedded = null;
+        MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+        try {
+            mmr.setDataSource(getContext(), audioUri);
+            rawEmbedded = mmr.getEmbeddedPicture();
+        } catch (Exception ignored) {
+        } finally {
+            try {
+                mmr.release();
+            } catch (Exception ignored) {
+            }
+        }
+
+        byte[] jpeg = scaleImageToJpeg(rawEmbedded, maxSizePx, 86);
+
+        if (jpeg == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                Bitmap thumb = getContext().getContentResolver().loadThumbnail(
+                    audioUri,
+                    new Size(maxSizePx, maxSizePx),
+                    null
+                );
+                if (thumb != null) {
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    thumb.compress(Bitmap.CompressFormat.JPEG, 86, out);
+                    thumb.recycle();
+                    byte[] arr = out.toByteArray();
+                    if (arr.length > 0) jpeg = arr;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        if (jpeg != null && jpeg.length > 0) {
+            try (FileOutputStream fos = new FileOutputStream(cached)) {
+                fos.write(jpeg);
+            } catch (Exception ignored) {
+            }
+            return jpeg;
+        }
+
+        noArtworkUris.add(keyStr);
+        return null;
+    }
+
+    private String toJpegDataUrl(byte[] jpegBytes) {
+        if (jpegBytes == null || jpegBytes.length == 0) return null;
+        return "data:image/jpeg;base64," + Base64.encodeToString(jpegBytes, Base64.NO_WRAP);
+    }
+
     @Override
     public void load() {
         super.load();
@@ -122,6 +250,7 @@ public class MusakAudioPlugin extends Plugin {
         }
         mediaController = null;
         workerExecutor.shutdownNow();
+        artworkExecutor.shutdownNow();
         super.handleOnDestroy();
     }
 
@@ -385,6 +514,7 @@ public class MusakAudioPlugin extends Plugin {
                 String artist = "";
                 String albumTitle = "";
                 double durationSec = 0.0;
+                String artDataUrl = null;
                 MediaMetadataRetriever mmr = new MediaMetadataRetriever();
                 try {
                     mmr.setDataSource(getContext(), uri);
@@ -397,6 +527,16 @@ public class MusakAudioPlugin extends Plugin {
                     if (al != null) albumTitle = al.trim();
                     if (d != null) {
                         durationSec = Math.max(0.0, Long.parseLong(d) / 1000.0);
+                    }
+                    byte[] embedded = mmr.getEmbeddedPicture();
+                    byte[] scaled = scaleImageToJpeg(embedded, 512, 86);
+                    if (scaled != null) {
+                        File cached = new File(getDeviceArtCacheDir(), sha256Hex(uri.toString()) + ".jpg");
+                        try (FileOutputStream fos = new FileOutputStream(cached)) {
+                            fos.write(scaled);
+                        } catch (Exception ignored) {
+                        }
+                        artDataUrl = toJpegDataUrl(scaled);
                     }
                 } catch (Exception ignored) {
                 } finally {
@@ -421,6 +561,9 @@ public class MusakAudioPlugin extends Plugin {
                 obj.put("durationSec", durationSec);
                 obj.put("uri", uri.toString());
                 obj.put("fileName", fileName);
+                if (artDataUrl != null) {
+                    obj.put("artworkDataUrl", artDataUrl);
+                }
                 tracksArr.put(obj);
             }
 
@@ -470,6 +613,33 @@ public class MusakAudioPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getDeviceAudioArtwork(PluginCall call) {
+        String uriStr = call.getString("uri", "");
+        String audioFileName = call.getString("audioFileName", "");
+        int maxSize = call.getInt("maxSize", 512);
+        int clampedSize = Math.max(128, Math.min(1024, maxSize));
+
+        artworkExecutor.execute(() -> {
+            byte[] jpegBytes = null;
+            if (!uriStr.isEmpty()) {
+                jpegBytes = extractScaledArtworkJpeg(Uri.parse(uriStr), clampedSize, true);
+            } else if (!audioFileName.isEmpty()) {
+                File audioFile = new File(getAudioDir(), audioFileName);
+                if (audioFile.exists()) {
+                    jpegBytes = extractScaledArtworkJpeg(Uri.fromFile(audioFile), clampedSize, true);
+                }
+            }
+            JSObject ret = new JSObject();
+            if (jpegBytes != null && jpegBytes.length > 0) {
+                ret.put("artworkDataUrl", toJpegDataUrl(jpegBytes));
+            } else {
+                ret.put("artworkDataUrl", org.json.JSONObject.NULL);
+            }
+            call.resolve(ret);
+        });
+    }
+
+    @PluginMethod
     public void cancelConversion(PluginCall call) {
         String jobId = call.getString("jobId", "");
         if (!jobId.isEmpty()) {
@@ -516,10 +686,33 @@ public class MusakAudioPlugin extends Plugin {
                 }
 
                 byte[] coverBytes = null;
+                String extractedArtworkId = null;
                 if (artworkId != null && !artworkId.isEmpty()) {
                     File artFile = new File(getArtworkDir(), artworkId + ".jpg");
                     if (artFile.exists()) {
                         coverBytes = Mp3Tools.readFileBytes(artFile);
+                    }
+                }
+                if (coverBytes == null) {
+                    MediaMetadataRetriever artMmr = new MediaMetadataRetriever();
+                    try {
+                        artMmr.setDataSource(srcCopy.getAbsolutePath());
+                        byte[] embedded = artMmr.getEmbeddedPicture();
+                        byte[] scaled = scaleImageToJpeg(embedded, 1000, 88);
+                        if (scaled != null && scaled.length > 0) {
+                            extractedArtworkId = "art_" + UUID.randomUUID().toString();
+                            File artOut = new File(getArtworkDir(), extractedArtworkId + ".jpg");
+                            try (FileOutputStream fos = new FileOutputStream(artOut)) {
+                                fos.write(scaled);
+                            }
+                            coverBytes = scaled;
+                        }
+                    } catch (Exception ignored) {
+                    } finally {
+                        try {
+                            artMmr.release();
+                        } catch (Exception ignored) {
+                        }
                     }
                 }
 
@@ -586,6 +779,9 @@ public class MusakAudioPlugin extends Plugin {
                 res.put("channels", verified.channels);
                 res.put("reencoded", reencoded);
                 res.put("fileSizeBytes", finalFile.length());
+                if (extractedArtworkId != null) {
+                    res.put("extractedArtworkId", extractedArtworkId);
+                }
                 call.resolve(res);
             } catch (Exception ex) {
                 if (finalFile.exists() && cancelledJobs.contains(jobId)) {
@@ -1795,25 +1991,22 @@ public class MusakAudioPlugin extends Plugin {
                     Uri playbackUri;
                     if (!sourceUri.isEmpty()) {
                         playbackUri = Uri.parse(sourceUri);
-                        if (i == clampedTarget && artworkId.isEmpty()) {
-                            MediaMetadataRetriever mmr = new MediaMetadataRetriever();
-                            try {
-                                mmr.setDataSource(getContext(), playbackUri);
-                                byte[] embedded = mmr.getEmbeddedPicture();
-                                if (embedded != null && embedded.length > 0) {
-                                    metaBuilder.setArtworkData(embedded, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
-                                }
-                            } catch (Exception ignored) {
-                            } finally {
-                                try {
-                                    mmr.release();
-                                } catch (Exception ignored) {
-                                }
+                        if (artworkId.isEmpty()) {
+                            boolean shouldExtract = (i == clampedTarget) || (Math.abs(i - clampedTarget) <= 2);
+                            byte[] embedded = extractScaledArtworkJpeg(playbackUri, 512, shouldExtract);
+                            if (embedded != null && embedded.length > 0) {
+                                metaBuilder.setArtworkData(embedded, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
                             }
                         }
                     } else {
                         File audioFile = new File(getAudioDir(), audioFileName);
                         playbackUri = Uri.fromFile(audioFile);
+                        if (artworkId.isEmpty() && audioFile.exists() && i == clampedTarget) {
+                            byte[] embedded = extractScaledArtworkJpeg(playbackUri, 512, true);
+                            if (embedded != null && embedded.length > 0) {
+                                metaBuilder.setArtworkData(embedded, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
+                            }
+                        }
                     }
 
                     if (!artworkId.isEmpty()) {

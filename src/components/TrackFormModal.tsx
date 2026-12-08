@@ -240,7 +240,7 @@ export function TrackFormModal({
           sourceFormat: conversion.sourceFormat,
           reencoded: conversion.reencoded,
           fileSizeBytes: conversion.fileSizeBytes,
-          artworkId: nextArtworkId,
+          artworkId: nextArtworkId || conversion.extractedArtworkId,
           lyrics: lyrics.trim() ? lyrics : undefined,
           description: description.trim() || undefined,
           createdAt: track?.createdAt ?? now,

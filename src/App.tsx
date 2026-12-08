@@ -46,6 +46,7 @@ import { SettingsView } from './components/SettingsView';
 import { DeviceMusicView } from './components/DeviceMusicView';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { parseId3v2Tags } from './lib/id3';
+import { seedNativeArtworkCache } from './lib/deviceArtworkLoader';
 import { isAndroidNative, MusakNative } from './lib/nativeBridge';
 
 type ActiveTab = 'library' | 'settings';
@@ -193,7 +194,22 @@ export default function App() {
     document.title = t.appName;
   }, [t.appName]);
 
-  const player = useMusakPlayer(albums, tracks, equalizer, deviceTracks, t.appName);
+  const handleDeviceArtworkResolved = useCallback((trackId: string, artworkDataUrl: string) => {
+    setDeviceTracks((prev) =>
+      prev.map((tr) =>
+        tr.id === trackId && !tr.artworkDataUrl ? { ...tr, artworkDataUrl } : tr
+      )
+    );
+  }, []);
+
+  const player = useMusakPlayer(
+    albums,
+    tracks,
+    equalizer,
+    deviceTracks,
+    t.appName,
+    handleDeviceArtworkResolved
+  );
 
   useEffect(() => {
     if (!player.currentDisplayTrack && playerExpanded) {
@@ -338,6 +354,12 @@ export default function App() {
       setDevicePermissionGranted(res.granted);
       if (res.granted) {
         setDeviceTracks((prev) => {
+          const prevArtByUri = new Map<string, string>();
+          for (const item of prev) {
+            if (item.uri && item.artworkDataUrl) {
+              prevArtByUri.set(item.uri, item.artworkDataUrl);
+            }
+          }
           const pickedDocs = prev.filter((item) => item.id.startsWith('dev_doc_'));
           const scanned: DeviceTrack[] = res.tracks.map((item) => ({
             id: item.id,
@@ -347,6 +369,7 @@ export default function App() {
             durationSec: item.durationSec,
             uri: item.uri,
             fileName: item.fileName,
+            artworkDataUrl: item.artworkDataUrl || prevArtByUri.get(item.uri),
           }));
           const seenUris = new Set(scanned.map((s) => s.uri));
           const extra = pickedDocs.filter((p) => !p.uri || !seenUris.has(p.uri));
@@ -370,6 +393,9 @@ export default function App() {
           const seenUris = new Set(prev.map((x) => x.uri).filter(Boolean));
           const added: DeviceTrack[] = [];
           for (const item of res.tracks) {
+            if (item.uri && item.artworkDataUrl) {
+              seedNativeArtworkCache(`uri:${item.uri}`, item.artworkDataUrl);
+            }
             if (seenUris.has(item.uri)) continue;
             seenUris.add(item.uri);
             added.push({
@@ -380,6 +406,7 @@ export default function App() {
               durationSec: item.durationSec,
               uri: item.uri,
               fileName: item.fileName,
+              artworkDataUrl: item.artworkDataUrl || undefined,
             });
           }
           return [...prev, ...added];
