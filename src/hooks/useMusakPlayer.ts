@@ -28,7 +28,8 @@ export function useMusakPlayer(
   albums: Album[],
   tracks: Track[],
   equalizer: EqualizerSettings,
-  deviceTracks: DeviceTrack[] = []
+  deviceTracks: DeviceTrack[] = [],
+  appName = 'Evangelho de Musak'
 ) {
   const [state, setState] = useState<PlaybackState>(INITIAL_STATE);
   const [shuffledOrder, setShuffledOrder] = useState<string[]>([]);
@@ -42,12 +43,14 @@ export function useMusakPlayer(
   const tracksRef = useRef<Track[]>(tracks);
   const albumsRef = useRef<Album[]>(albums);
   const deviceTracksRef = useRef<DeviceTrack[]>(deviceTracks);
+  const appNameRef = useRef<string>(appName);
   const shuffledOrderRef = useRef<string[]>(shuffledOrder);
 
   stateRef.current = state;
   tracksRef.current = tracks;
   albumsRef.current = albums;
   deviceTracksRef.current = deviceTracks;
+  appNameRef.current = appName;
   shuffledOrderRef.current = shuffledOrder;
   eqSettingsRef.current = equalizer;
 
@@ -138,7 +141,7 @@ export function useMusakPlayer(
         id: currentTrack.id,
         title: currentTrack.title,
         artist: 'DIMENUVEL',
-        albumTitle: currentAlbum?.title || 'MUSAK',
+        albumTitle: currentAlbum?.title || appName,
         durationSec: currentTrack.durationSec,
         bitrateLabel: `${currentTrack.bitrateKbps} kbps MP3`,
         artworkId: currentTrack.artworkId || currentAlbum?.artworkId,
@@ -158,7 +161,7 @@ export function useMusakPlayer(
       };
     }
     return null;
-  }, [currentTrack, currentAlbum, currentDeviceTrack]);
+  }, [currentTrack, currentAlbum, currentDeviceTrack, appName]);
 
   const loadWebAudioAnyTrack = useCallback(
     async (itemId: string, autoPlay: boolean) => {
@@ -218,14 +221,14 @@ export function useMusakPlayer(
           navigator.mediaSession.metadata = new MediaMetadata({
             title: libraryTrack.title,
             artist: 'DIMENUVEL',
-            album: album?.title || 'MUSAK',
+            album: album?.title || appNameRef.current,
             artwork: artUrl ? [{ src: artUrl, sizes: '512x512', type: 'image/jpeg' }] : [],
           });
         } else if (devTrack) {
           navigator.mediaSession.metadata = new MediaMetadata({
             title: devTrack.title,
-            artist: devTrack.artist || 'MUSAK',
-            album: devTrack.albumTitle || 'MUSAK',
+            artist: devTrack.artist || appNameRef.current,
+            album: devTrack.albumTitle || appNameRef.current,
             artwork: devTrack.artworkDataUrl
               ? [{ src: devTrack.artworkDataUrl, sizes: '512x512', type: 'image/jpeg' }]
               : [],
@@ -290,7 +293,7 @@ export function useMusakPlayer(
               trackId: t.id,
               albumId: t.albumId,
               title: t.title,
-              albumTitle: alb?.title || 'MUSAK',
+              albumTitle: alb?.title || appNameRef.current,
               artist: 'DIMENUVEL',
               audioFileName: t.audioFileName,
               artworkId: t.artworkId || alb?.artworkId,
@@ -358,8 +361,8 @@ export function useMusakPlayer(
             trackId: t.id,
             albumId: '',
             title: t.title,
-            albumTitle: t.albumTitle || 'MUSAK',
-            artist: t.artist || 'MUSAK',
+            albumTitle: t.albumTitle || appNameRef.current,
+            artist: t.artist || appNameRef.current,
             audioFileName: '',
             sourceUri: t.uri,
             durationSec: t.durationSec,

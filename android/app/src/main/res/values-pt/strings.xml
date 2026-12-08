@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Evangelho de Musak</string>
+    <string name="title_activity_main">Evangelho de Musak</string>
+    <string name="package_name">com.dimenuvel.musak</string>
+    <string name="custom_url_scheme">com.dimenuvel.musak</string>
+    <string name="notification_channel_name">Reprodução de Áudio — Evangelho de Musak</string>
+    <string name="action_stop">Parar</string>
+</resources>

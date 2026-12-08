@@ -891,7 +891,7 @@ public class MusakAudioPlugin extends Plugin {
         String fileName = call.getString("fileName", "DIMENUVEL.zip");
         String mimeType = call.getString("mimeType", "application/zip");
         String base64 = call.getString("base64Data", "");
-        String chooserTitle = call.getString("chooserTitle", "MUSAK Export");
+        String chooserTitle = call.getString("chooserTitle", getContext().getString(R.string.app_name) + " Export");
         if (base64.isEmpty()) {
             call.reject("Empty export payload");
             return;
@@ -1781,7 +1781,7 @@ public class MusakAudioPlugin extends Plugin {
                     org.json.JSONObject obj = items.getJSONObject(i);
                     String trackId = obj.getString("trackId");
                     String title = obj.getString("title");
-                    String albumTitle = obj.optString("albumTitle", "MUSAK");
+                    String albumTitle = obj.optString("albumTitle", getContext().getString(R.string.app_name));
                     String artist = obj.optString("artist", "DIMENUVEL");
                     String audioFileName = obj.optString("audioFileName", "");
                     String sourceUri = obj.optString("sourceUri", "");

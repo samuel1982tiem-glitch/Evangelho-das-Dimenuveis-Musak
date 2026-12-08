@@ -175,10 +175,16 @@ export interface TranslationDictionary {
   deviceAudioSourceBadge: string;
   clearSearch: string;
   browseDeviceSongs: string;
+  homeHeroKicker: string;
+  homeHeroTitle: string;
+  homeHeroSubtitle: string;
+  createAlbumButtonTitle: string;
+  createAlbumButtonDesc: string;
+  deviceSongsButtonDesc: string;
 }
 
 const en: TranslationDictionary = {
-  appName: 'MUSAK',
+  appName: 'Gospel of Musak',
   artistLabel: 'DIMENUVEL',
   navLibrary: 'Library',
   navImport: 'Import',
@@ -187,9 +193,9 @@ const en: TranslationDictionary = {
   createAlbum: 'CREATE ALBUM',
   editAlbum: 'Edit Album',
   deleteAlbum: 'Delete Album',
-  deleteAlbumConfirm: 'Delete this album and all of its imported tracks from MUSAK? Original files on your device are never deleted.',
-  emptyLibraryTitle: 'No albums in your library',
-  emptyLibraryBody: 'Create your first DIMENUVEL album to begin organizing tracks, artwork, and lyrics completely offline.',
+  deleteAlbumConfirm: 'Delete this album and all of its imported tracks from Gospel of Musak? Original files on your device are never deleted.',
+  emptyLibraryTitle: 'No albums in your library yet',
+  emptyLibraryBody: 'Create your first DIMENUVEL album above to organize 320 kbps tracks, artwork, and lyrics, or switch to Device Songs to play files directly.',
   albumsCount: (count) => (count === 1 ? '1 album' : `${count} albums`),
   tracksCount: (count) => (count === 1 ? '1 track' : `${count} tracks`),
   albumTitleLabel: 'Album title',
@@ -216,7 +222,7 @@ const en: TranslationDictionary = {
   deleteTrack: 'Delete Track',
   deleteTrackConfirm: 'Remove this track from the album? Your original source audio file on the device remains untouched.',
   emptyAlbumTitle: 'No tracks in this album',
-  emptyAlbumBody: 'Import an MP3, M4A, or WAV file. MUSAK converts and verifies every track as 320 kbps MP3 in private storage.',
+  emptyAlbumBody: 'Import an MP3, M4A, or WAV file. Gospel of Musak converts and verifies every track as 320 kbps MP3 in private storage.',
   playAlbum: 'Play Album',
   shuffleAlbum: 'Shuffle',
   trackTitleLabel: 'Song title',
@@ -255,7 +261,7 @@ const en: TranslationDictionary = {
     encoding: 'Encoding MP3 at 320 kbps CBR…',
     tagging: 'Embedding metadata and artwork…',
     verifying: 'Verifying MP3 320 kbps output…',
-    saving: 'Saving to MUSAK private storage…',
+    saving: 'Saving to Gospel of Musak private storage…',
   },
   directMp3CopyNote: 'Verified 320 kbps CBR MP3 (copied without re-encoding).',
   nowPlaying: 'Now Playing',
@@ -288,7 +294,7 @@ const en: TranslationDictionary = {
   exportNoSelection: 'Select at least one song to export.',
   exportStructurePreview: 'Output layout: MUSAK/DIMENUVEL/<Album>/01 - Song.mp3 + Cover.jpg + Lyrics/',
   importTitle: 'Import Library (ZIP)',
-  importSubtitle: 'Restore an exported MUSAK ZIP archive or import zipped album folders with artwork, UTF-8 lyrics, and audio tracks completely offline.',
+  importSubtitle: 'Restore an exported Gospel of Musak ZIP archive or import zipped album folders with artwork, UTF-8 lyrics, and audio tracks completely offline.',
   chooseZipFile: 'Select ZIP Archive',
   importingProgress: 'Importing ZIP archive…',
   importingTrackCounter: (current, total) => `${current} of ${total}`,
@@ -305,7 +311,7 @@ const en: TranslationDictionary = {
   },
   importNoTracksFound: 'No supported audio tracks (MP3, M4A, WAV) were found in this ZIP archive.',
   importInvalidZipError: 'Please select a valid .zip archive.',
-  importStructureHint: 'Supports MUSAK ZIP exports or folders with Cover.jpg, Lyrics/*.txt, and MP3/M4A/WAV files. Valid 320 kbps MP3s are kept without re-encoding.',
+  importStructureHint: 'Supports Gospel of Musak ZIP exports or folders with Cover.jpg, Lyrics/*.txt, and MP3/M4A/WAV files. Valid 320 kbps MP3s are kept without re-encoding.',
   importFailed: 'ZIP import failed.',
   equalizerTitle: 'Equalizer',
   equalizerSubtitle: 'Shape playback tone across five frequency bands with ready-made audio presets.',
@@ -339,7 +345,7 @@ const en: TranslationDictionary = {
   libraryHealthy: 'All stored MP3 files verified.',
   libraryMissingFiles: (count) =>
     count === 1 ? '1 track has a missing audio file.' : `${count} tracks have missing audio files.`,
-  storageNotice: 'MUSAK stores converted 320 kbps MP3 files and artwork strictly in private offline storage. Original files remain untouched.',
+  storageNotice: 'Gospel of Musak stores converted 320 kbps MP3 files and artwork strictly in private offline storage. Original files remain untouched.',
   bitrateBadge: '320 kbps MP3',
   footerVersion: 'Version 1.0',
   footerContact: 'Contact',
@@ -370,10 +376,16 @@ const en: TranslationDictionary = {
   deviceAudioSourceBadge: 'Device audio',
   clearSearch: 'Clear search',
   browseDeviceSongs: 'Browse Device Songs',
+  homeHeroKicker: 'Offline Library & Player',
+  homeHeroTitle: 'High-fidelity music, organized your way.',
+  homeHeroSubtitle: 'Build DIMENUVEL albums in 320 kbps MP3 with artwork and lyrics, or search and play songs straight from your device.',
+  createAlbumButtonTitle: 'Create Album',
+  createAlbumButtonDesc: 'New album with cover art, tracklist, and 320 kbps audio',
+  deviceSongsButtonDesc: 'Search and play any song stored on your device',
 };
 
 const ptBR: TranslationDictionary = {
-  appName: 'MUSAK',
+  appName: 'Evangelho de Musak',
   artistLabel: 'DIMENUVEL',
   navLibrary: 'Biblioteca',
   navImport: 'Importar',
@@ -382,9 +394,9 @@ const ptBR: TranslationDictionary = {
   createAlbum: 'CRIAR ÁLBUM',
   editAlbum: 'Editar Álbum',
   deleteAlbum: 'Excluir Álbum',
-  deleteAlbumConfirm: 'Excluir este álbum e todas as faixas importadas do MUSAK? Os arquivos originais no seu aparelho nunca serão apagados.',
-  emptyLibraryTitle: 'Nenhum álbum na biblioteca',
-  emptyLibraryBody: 'Crie seu primeiro álbum da DIMENUVEL para organizar faixas, capas e letras totalmente offline.',
+  deleteAlbumConfirm: 'Excluir este álbum e todas as faixas importadas do Evangelho de Musak? Os arquivos originais no seu aparelho nunca serão apagados.',
+  emptyLibraryTitle: 'Nenhum álbum na biblioteca ainda',
+  emptyLibraryBody: 'Crie seu primeiro álbum da DIMENUVEL acima para organizar faixas em 320 kbps, capas e letras, ou abra Músicas do Aparelho para tocar arquivos direto.',
   albumsCount: (count) => (count === 1 ? '1 álbum' : `${count} álbuns`),
   tracksCount: (count) => (count === 1 ? '1 faixa' : `${count} faixas`),
   albumTitleLabel: 'Título do álbum',
@@ -411,7 +423,7 @@ const ptBR: TranslationDictionary = {
   deleteTrack: 'Excluir Faixa',
   deleteTrackConfirm: 'Remover esta faixa do álbum? O arquivo de áudio original no seu dispositivo permanece intacto.',
   emptyAlbumTitle: 'Nenhuma faixa neste álbum',
-  emptyAlbumBody: 'Importe um arquivo MP3, M4A ou WAV. O MUSAK converte e verifica cada faixa em MP3 320 kbps no armazenamento privado.',
+  emptyAlbumBody: 'Importe um arquivo MP3, M4A ou WAV. O Evangelho de Musak converte e verifica cada faixa em MP3 320 kbps no armazenamento privado.',
   playAlbum: 'Reproduzir Álbum',
   shuffleAlbum: 'Aleatório',
   trackTitleLabel: 'Título da música',
@@ -450,7 +462,7 @@ const ptBR: TranslationDictionary = {
     encoding: 'Codificando MP3 em 320 kbps CBR…',
     tagging: 'Gravando metadados e capa…',
     verifying: 'Verificando saída MP3 320 kbps…',
-    saving: 'Salvando no armazenamento privado do MUSAK…',
+    saving: 'Salvando no armazenamento privado do Evangelho de Musak…',
   },
   directMp3CopyNote: 'MP3 CBR 320 kbps verificado (copiado sem recodificação).',
   nowPlaying: 'Tocando Agora',
@@ -483,7 +495,7 @@ const ptBR: TranslationDictionary = {
   exportNoSelection: 'Selecione ao menos uma música para exportar.',
   exportStructurePreview: 'Estrutura: MUSAK/DIMENUVEL/<Álbum>/01 - Música.mp3 + Cover.jpg + Lyrics/',
   importTitle: 'Importar Biblioteca (ZIP)',
-  importSubtitle: 'Restaure um arquivo ZIP exportado do MUSAK ou importe pastas compactadas com capas, letras em UTF-8 e faixas de áudio totalmente offline.',
+  importSubtitle: 'Restaure um arquivo ZIP exportado do Evangelho de Musak ou importe pastas compactadas com capas, letras em UTF-8 e faixas de áudio totalmente offline.',
   chooseZipFile: 'Selecionar Arquivo ZIP',
   importingProgress: 'Importando arquivo ZIP…',
   importingTrackCounter: (current, total) => `${current} de ${total}`,
@@ -500,7 +512,7 @@ const ptBR: TranslationDictionary = {
   },
   importNoTracksFound: 'Nenhuma faixa de áudio compatível (MP3, M4A, WAV) foi encontrada neste arquivo ZIP.',
   importInvalidZipError: 'Selecione um arquivo .zip válido.',
-  importStructureHint: 'Suporta exportações ZIP do MUSAK ou pastas com Cover.jpg, Lyrics/*.txt e arquivos MP3/M4A/WAV. MP3s em 320 kbps são mantidos sem recodificação.',
+  importStructureHint: 'Suporta exportações ZIP do Evangelho de Musak ou pastas com Cover.jpg, Lyrics/*.txt e arquivos MP3/M4A/WAV. MP3s em 320 kbps são mantidos sem recodificação.',
   importFailed: 'Falha na importação do ZIP.',
   equalizerTitle: 'Equalizador',
   equalizerSubtitle: 'Ajuste o timbre da reprodução em cinco faixas de frequência com predefinições comuns.',
@@ -534,7 +546,7 @@ const ptBR: TranslationDictionary = {
   libraryHealthy: 'Todos os arquivos MP3 salvos foram verificados.',
   libraryMissingFiles: (count) =>
     count === 1 ? '1 faixa está com o arquivo de áudio ausente.' : `${count} faixas estão com arquivos de áudio ausentes.`,
-  storageNotice: 'O MUSAK armazena arquivos MP3 320 kbps convertidos e capas exclusivamente no armazenamento privado offline. Os arquivos originais permanecem intactos.',
+  storageNotice: 'O Evangelho de Musak armazena arquivos MP3 320 kbps convertidos e capas exclusivamente no armazenamento privado offline. Os arquivos originais permanecem intactos.',
   bitrateBadge: 'MP3 320 kbps',
   footerVersion: 'Versão 1.0',
   footerContact: 'Contato',
@@ -565,6 +577,12 @@ const ptBR: TranslationDictionary = {
   deviceAudioSourceBadge: 'Áudio do aparelho',
   clearSearch: 'Limpar busca',
   browseDeviceSongs: 'Ouvir Músicas do Aparelho',
+  homeHeroKicker: 'Biblioteca & Reprodutor Offline',
+  homeHeroTitle: 'Sua música em alta fidelidade, do seu jeito.',
+  homeHeroSubtitle: 'Monte álbuns da DIMENUVEL em MP3 320 kbps com capas e letras, ou pesquise e toque músicas direto do seu aparelho.',
+  createAlbumButtonTitle: 'Criar Álbum',
+  createAlbumButtonDesc: 'Novo álbum com capa, ordem e áudio em 320 kbps',
+  deviceSongsButtonDesc: 'Pesquise e toque qualquer música salva no aparelho',
 };
 
 export const translations: Record<Language, TranslationDictionary> = {

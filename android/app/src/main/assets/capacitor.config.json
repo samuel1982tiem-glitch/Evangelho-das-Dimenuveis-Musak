@@ -1,6 +1,6 @@
 {
 	"appId": "com.dimenuvel.musak",
-	"appName": "MUSAK",
+	"appName": "Evangelho de Musak",
 	"webDir": "dist",
 	"server": {
 		"androidScheme": "https"

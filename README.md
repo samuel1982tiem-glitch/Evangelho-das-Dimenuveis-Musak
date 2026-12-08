@@ -1,6 +1,6 @@
-# MUSAK
+# Evangelho de Musak (*Gospel of Musak*)
 
-MUSAK é um reprodutor de música offline para Android e gerenciador de biblioteca pessoal dedicado a organizar, reproduzir e exportar a discografia **DIMENUVEL**.
+**Evangelho de Musak** (*Gospel of Musak* em inglês) é um reprodutor de música offline para Android e gerenciador de biblioteca pessoal dedicado a organizar, reproduzir e exportar a discografia **DIMENUVEL** e músicas do aparelho.
 
 ## Arquitetura Principal
 
@@ -59,7 +59,7 @@ Opcionalmente, defina as variáveis de ambiente de assinatura de release (`MUSAK
 
 ### 3. Build Automatizado de APK via GitHub Actions
 
-Envie commits para `main`/`master` ou execute o workflow **Build MUSAK Android APK** manualmente no GitHub Actions para rodar `npm ci`, verificação TypeScript, exportação estática do Vite, `npx cap sync android` e `./gradlew assembleRelease`, fazendo depois o download do artefato `musak-release-apk`.
+Envie commits para `main`/`master` ou execute o workflow **Build Evangelho de Musak Android APK** manualmente no GitHub Actions para rodar `npm ci`, verificação TypeScript, exportação estática do Vite, `npx cap sync android` e `./gradlew assembleRelease`, fazendo depois o download do artefato `Evangelho de Musak 1.0` (`Evangelho de Musak 1.0.zip` contendo `Evangelho de Musak.apk`).
 
 ## Licença
 

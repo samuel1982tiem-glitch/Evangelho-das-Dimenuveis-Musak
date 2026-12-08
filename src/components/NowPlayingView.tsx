@@ -162,7 +162,7 @@ export function FullPlayerModal({
   const currentTime = Math.min(state.currentTimeSec, maxDuration);
   const metaLine = [
     track.artist || t.deviceUnknownArtist,
-    track.albumTitle || (track.isDeviceTrack ? '' : 'MUSAK'),
+    track.albumTitle || (track.isDeviceTrack ? '' : t.appName),
     track.bitrateLabel || (track.isDeviceTrack ? t.deviceAudioSourceBadge : undefined),
   ]
     .filter(Boolean)

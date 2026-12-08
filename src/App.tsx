@@ -2,13 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Disc3,
   Library,
-  Moon,
-  Music,
-  Plus,
   Settings,
-  Sun,
 } from 'lucide-react';
 import { MusakLogo } from './components/MusakLogo';
+import { HomeStage } from './components/HomeStage';
 import { detectDefaultLanguage, translations } from './i18n/translations';
 import type {
   Album,
@@ -192,7 +189,11 @@ export default function App() {
     await saveEqualizerPreference(nextEq);
   }, []);
 
-  const player = useMusakPlayer(albums, tracks, equalizer, deviceTracks);
+  useEffect(() => {
+    document.title = t.appName;
+  }, [t.appName]);
+
+  const player = useMusakPlayer(albums, tracks, equalizer, deviceTracks, t.appName);
 
   useEffect(() => {
     if (!player.currentDisplayTrack && playerExpanded) {
@@ -232,6 +233,7 @@ export default function App() {
       }
       return [...prev, saved];
     });
+    setLibraryMode('albums');
   };
 
   const handleDeleteAlbumConfirmed = async () => {
@@ -493,7 +495,7 @@ export default function App() {
     <div className="min-h-screen flex flex-col bg-[#F6F7F9] dark:bg-[#0D0F12] text-[#111318] dark:text-[#F2F4F7]">
       {/* Compact Top App Bar */}
       <header className="sticky top-0 z-30 pt-safe bg-white/90 dark:bg-[#14171C]/90 backdrop-blur-md border-b border-black/8 dark:border-white/8">
-        <div className="max-w-5xl mx-auto px-4 h-13 flex items-center justify-between gap-4">
+        <div className="max-w-5xl mx-auto px-4 min-h-[52px] py-1.5 flex items-center justify-between gap-4">
           <button
             type="button"
             onClick={() => {
@@ -501,16 +503,16 @@ export default function App() {
               setSettingsSubView('main');
               setSelectedAlbumId(null);
             }}
-            className="flex items-center gap-2.5 min-h-[44px] text-left shrink-0"
+            className="flex items-center gap-2.5 min-h-[44px] min-w-0 text-left"
           >
-            <MusakLogo size={26} />
-            <span className="text-base font-semibold tracking-tight whitespace-nowrap">
+            <MusakLogo size={26} className="shrink-0" />
+            <span className="text-base font-semibold tracking-tight leading-tight break-words">
               {t.appName}
             </span>
           </button>
 
           {/* Desktop Inline Tabs */}
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
+          <nav className="hidden md:flex items-center gap-6 text-sm font-medium shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -541,48 +543,6 @@ export default function App() {
               {t.navSettings}
             </button>
           </nav>
-
-          {/* Language & Theme Selectors (Always Accessible) */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            <div
-              className="flex items-center rounded-lg bg-black/5 dark:bg-white/6 p-0.5"
-              role="group"
-              aria-label={t.languageLabel}
-            >
-              <button
-                type="button"
-                onClick={() => void handleLanguageChange('pt-BR')}
-                className={`min-h-[36px] px-2.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
-                  language === 'pt-BR'
-                    ? 'bg-white dark:bg-[#222630] text-[#111318] dark:text-[#F2F4F7] shadow-xs'
-                    : 'text-[#6B7280] dark:text-[#9CA3AF]'
-                }`}
-              >
-                PT-BR
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleLanguageChange('en')}
-                className={`min-h-[36px] px-2.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
-                  language === 'en'
-                    ? 'bg-white dark:bg-[#222630] text-[#111318] dark:text-[#F2F4F7] shadow-xs'
-                    : 'text-[#6B7280] dark:text-[#9CA3AF]'
-                }`}
-              >
-                EN
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => void handleThemeChange(theme === 'dark' ? 'light' : 'dark')}
-              aria-label={theme === 'dark' ? t.themeLight : t.themeDark}
-              title={theme === 'dark' ? t.themeLight : t.themeDark}
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-black/5 dark:hover:bg-white/6 transition-colors"
-            >
-              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-            </button>
-          </div>
         </div>
       </header>
 
@@ -637,41 +597,18 @@ export default function App() {
               />
             ) : (
               <div className="space-y-6">
-                {/* Main Page Mode Switcher: Albums (DIMENUVEL) vs Device Songs */}
-                <div
-                  className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-black/5 dark:bg-white/6 max-w-md"
-                  role="tablist"
-                  aria-label={t.navLibrary}
-                >
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={libraryMode === 'albums'}
-                    onClick={() => setLibraryMode('albums')}
-                    className={`min-h-[44px] px-3 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-2 transition-colors ${
-                      libraryMode === 'albums'
-                        ? 'bg-white dark:bg-[#16191F] text-[#111318] dark:text-[#F2F4F7] shadow-xs'
-                        : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#111318] dark:hover:text-[#F2F4F7]'
-                    }`}
-                  >
-                    <Disc3 size={16} className="shrink-0" />
-                    <span>{t.libraryModeAlbums}</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={libraryMode === 'device'}
-                    onClick={() => setLibraryMode('device')}
-                    className={`min-h-[44px] px-3 py-2 rounded-lg text-sm font-medium flex items-center justify-center gap-2 transition-colors ${
-                      libraryMode === 'device'
-                        ? 'bg-white dark:bg-[#16191F] text-[#111318] dark:text-[#F2F4F7] shadow-xs'
-                        : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#111318] dark:hover:text-[#F2F4F7]'
-                    }`}
-                  >
-                    <Music size={16} className="shrink-0" />
-                    <span>{t.libraryModeDevice}</span>
-                  </button>
-                </div>
+                <HomeStage
+                  libraryMode={libraryMode}
+                  albumsCount={albums.length}
+                  tracksCount={tracks.length}
+                  deviceTracksCount={deviceTracks.length}
+                  t={t}
+                  onCreateAlbum={() => {
+                    setEditingAlbum(null);
+                    setAlbumModalOpen(true);
+                  }}
+                  onSelectMode={(mode) => setLibraryMode(mode)}
+                />
 
                 {libraryMode === 'device' ? (
                   <DeviceMusicView
@@ -702,103 +639,74 @@ export default function App() {
                     }}
                   />
                 ) : albums.length === 0 ? (
-                  /* Clean, empty first-launch screen */
-                  <div className="min-h-[52vh] flex flex-col items-center justify-center text-center px-4">
-                    <div className="max-w-md space-y-4">
-                      <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
+                  /* Quiet Empty Album State */
+                  <div className="py-12 px-6 rounded-2xl bg-white dark:bg-[#16191F] border border-black/8 dark:border-white/8 text-center">
+                    <div className="max-w-md mx-auto space-y-3">
+                      <Disc3
+                        size={30}
+                        strokeWidth={1.6}
+                        className="mx-auto text-[#1D4ED8] dark:text-[#60A5FA]"
+                        aria-hidden="true"
+                      />
+                      <h2 className="text-base sm:text-lg font-semibold tracking-tight">
                         {t.emptyLibraryTitle}
-                      </h1>
+                      </h2>
                       <p className="text-sm text-[#6B7280] dark:text-[#9CA3AF] leading-relaxed">
                         {t.emptyLibraryBody}
                       </p>
-                      <div className="pt-2 flex flex-wrap items-center justify-center gap-2.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingAlbum(null);
-                            setAlbumModalOpen(true);
-                          }}
-                          className="min-h-[48px] px-6 py-3 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-medium inline-flex items-center gap-2 transition-colors"
-                        >
-                          <Plus size={18} />
-                          <span>{t.createAlbum}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setLibraryMode('device')}
-                          className="min-h-[48px] px-5 py-3 rounded-xl border border-black/12 dark:border-white/12 text-sm font-medium inline-flex items-center gap-2 hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
-                        >
-                          <Music size={18} />
-                          <span>{t.browseDeviceSongs}</span>
-                        </button>
-                      </div>
                     </div>
                   </div>
                 ) : (
                   /* Album Library Grid */
-                  <div className="space-y-6">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
-                      {t.artistLabel}
-                    </h1>
-                    <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] font-mono-tabular mt-0.5">
-                      {t.albumsCount(albums.length)} · {t.tracksCount(tracks.length)}
-                    </p>
+                  <div className="space-y-4">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <h2 className="text-sm font-semibold tracking-tight text-[#4B5563] dark:text-[#9CA3AF]">
+                        {t.artistLabel}
+                      </h2>
+                      <span className="text-xs text-[#6B7280] dark:text-[#9CA3AF] font-mono-tabular">
+                        {t.albumsCount(albums.length)}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {albums.map((album) => {
+                        const albumTrackCount = tracks.filter(
+                          (tr) => tr.albumId === album.id
+                        ).length;
+                        const meta = [
+                          album.releaseYear,
+                          album.genre,
+                          t.tracksCount(albumTrackCount),
+                        ]
+                          .filter(Boolean)
+                          .join(' · ');
+
+                        return (
+                          <button
+                            key={album.id}
+                            type="button"
+                            onClick={() => setSelectedAlbumId(album.id)}
+                            className="group text-left p-4 rounded-2xl bg-white dark:bg-[#16191F] border border-black/8 dark:border-white/8 hover:border-[#1D4ED8]/35 dark:hover:border-[#60A5FA]/35 hover:-translate-y-0.5 hover:shadow-sm transition-all duration-200 flex items-start sm:flex-col sm:items-stretch gap-4"
+                          >
+                            <ArtworkBox
+                              artworkId={album.artworkId}
+                              alt={album.title}
+                              className="w-20 h-20 sm:w-full sm:aspect-square sm:h-auto rounded-xl transition-transform duration-200 group-hover:scale-[1.01]"
+                              iconSize={32}
+                            />
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <h3 className="text-base font-semibold tracking-tight break-words leading-snug">
+                                {album.title}
+                              </h3>
+                              <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] break-words leading-snug">
+                                {meta}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingAlbum(null);
-                      setAlbumModalOpen(true);
-                    }}
-                    className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-medium flex items-center gap-2 transition-colors shrink-0"
-                  >
-                    <Plus size={18} />
-                    <span>{t.createAlbum}</span>
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {albums.map((album) => {
-                    const albumTrackCount = tracks.filter(
-                      (tr) => tr.albumId === album.id
-                    ).length;
-                    const meta = [
-                      album.releaseYear,
-                      album.genre,
-                      t.tracksCount(albumTrackCount),
-                    ]
-                      .filter(Boolean)
-                      .join(' · ');
-
-                    return (
-                      <button
-                        key={album.id}
-                        type="button"
-                        onClick={() => setSelectedAlbumId(album.id)}
-                        className="group text-left p-4 rounded-2xl bg-white dark:bg-[#16191F] border border-black/8 dark:border-white/8 hover:border-black/20 dark:hover:border-white/20 transition-colors flex items-start sm:flex-col sm:items-stretch gap-4"
-                      >
-                        <ArtworkBox
-                          artworkId={album.artworkId}
-                          alt={album.title}
-                          className="w-20 h-20 sm:w-full sm:aspect-square sm:h-auto rounded-xl"
-                          iconSize={32}
-                        />
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <h2 className="text-base font-semibold tracking-tight break-words leading-snug">
-                            {album.title}
-                          </h2>
-                          <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] break-words leading-snug">
-                            {meta}
-                          </p>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
                 )}
               </div>
             )}
@@ -853,7 +761,7 @@ export default function App() {
               <span className="font-mono-tabular">{t.appName} · {t.footerVersion}</span>
               <span aria-hidden="true">·</span>
               <a
-                href="mailto:samuel.tiem@proton.me?subject=Musak"
+                href={`mailto:samuel.tiem@proton.me?subject=${encodeURIComponent(t.appName)}`}
                 className="hover:text-[#111318] dark:hover:text-[#F2F4F7] underline underline-offset-4 transition-colors"
               >
                 {t.footerContact}

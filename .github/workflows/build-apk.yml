@@ -1,4 +1,4 @@
-name: Build MUSAK Android APK
+name: Build Evangelho de Musak Android APK
 
 on:
   push:
@@ -80,13 +80,49 @@ jobs:
         working-directory: android
         run: ./gradlew assembleRelease --no-daemon
 
-      - name: Verify APK artifact exists
+      - name: Prepare named APK and artifact metadata
+        id: apk_meta
         run: |
-          ls -lh android/app/build/outputs/apk/release/app-release.apk
+          RAW_APK="android/app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$RAW_APK" ]; then
+            echo "Release APK not found at $RAW_APK" >&2
+            exit 1
+          fi
+
+          readarray -t META < <(node -e '
+            const fs = require("fs");
+            const cap = JSON.parse(fs.readFileSync("capacitor.config.json", "utf8"));
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const translations = fs.readFileSync("src/i18n/translations.ts", "utf8");
+
+            const appName = String(cap.appName || "Evangelho de Musak")
+              .replace(/[":<>|*?\\/\r\n]+/g, " ")
+              .trim();
+
+            const footerMatch = translations.match(/footerVersion:\s*[\x27"]([^\x27"]+)[\x27"]/);
+            const rawFooter = footerMatch ? footerMatch[1] : String(pkg.version || "1.0");
+            const verMatch = rawFooter.match(/(\d+(?:\.\d+)*)/);
+            const footerVersion = verMatch ? verMatch[1] : String(pkg.version || "1.0");
+
+            console.log(appName);
+            console.log(footerVersion);
+          ')
+
+          APP_NAME="${META[0]}"
+          APP_VERSION="${META[1]}"
+          APK_FILENAME="${APP_NAME}.apk"
+          ARTIFACT_NAME="${APP_NAME} ${APP_VERSION}"
+
+          mkdir -p dist-apk
+          cp "$RAW_APK" "dist-apk/${APK_FILENAME}"
+          ls -lh "dist-apk/${APK_FILENAME}"
+
+          echo "artifact_name=${ARTIFACT_NAME}" >> "$GITHUB_OUTPUT"
+          echo "apk_path=dist-apk/${APK_FILENAME}" >> "$GITHUB_OUTPUT"
 
       - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: musak-release-apk
-          path: android/app/build/outputs/apk/release/app-release.apk
+          name: ${{ steps.apk_meta.outputs.artifact_name }}
+          path: ${{ steps.apk_meta.outputs.apk_path }}
           if-no-files-found: error

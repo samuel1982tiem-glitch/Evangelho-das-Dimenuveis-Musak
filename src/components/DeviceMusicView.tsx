@@ -104,63 +104,65 @@ export function DeviceMusicView({
       )}
 
       {/* Header & Top Action Controls */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 space-y-1">
+      <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
+        <div className="w-full lg:flex-1 space-y-1">
           <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
             {t.deviceSongsTitle}
           </h1>
-          <p className="text-xs sm:text-sm text-[#6B7280] dark:text-[#9CA3AF] leading-relaxed">
+          <p className="text-xs sm:text-sm text-[#6B7280] dark:text-[#9CA3AF] leading-relaxed max-w-2xl">
             {t.deviceSongsSubtitle}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {isNative ? (
-            <>
-              <button
-                type="button"
-                disabled={scanning}
-                onClick={onScanDevice}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-medium flex items-center gap-2 transition-colors disabled:opacity-50"
-              >
-                <RefreshCw size={16} className={scanning ? 'animate-spin shrink-0' : 'shrink-0'} />
-                <span>
-                  {deviceTracks.length > 0 ? t.deviceRescanButton : t.deviceScanButton}
-                </span>
-              </button>
-              <button
-                type="button"
-                disabled={scanning}
-                onClick={onPickDeviceFiles}
-                className="min-h-[44px] px-4 py-2 rounded-xl border border-black/12 dark:border-white/12 text-sm font-medium flex items-center gap-2 hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-50"
-              >
-                <FolderOpen size={16} className="shrink-0" />
-                <span>{t.deviceSelectFilesButton}</span>
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                disabled={scanning}
-                onClick={() => webFilesInputRef.current?.click()}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-medium flex items-center gap-2 transition-colors disabled:opacity-50"
-              >
-                <Music size={16} className="shrink-0" />
-                <span>{t.deviceSelectFilesButton}</span>
-              </button>
-              <button
-                type="button"
-                disabled={scanning}
-                onClick={() => webFolderInputRef.current?.click()}
-                className="min-h-[44px] px-4 py-2 rounded-xl border border-black/12 dark:border-white/12 text-sm font-medium flex items-center gap-2 hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-50"
-              >
-                <FolderOpen size={16} className="shrink-0" />
-                <span>{t.deviceSelectFolderButton}</span>
-              </button>
-            </>
-          )}
-        </div>
+        {(deviceTracks.length > 0 || (isNative && permissionGranted === true)) && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {isNative ? (
+              <>
+                <button
+                  type="button"
+                  disabled={scanning}
+                  onClick={onScanDevice}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-medium flex items-center gap-2 transition-colors disabled:opacity-50"
+                >
+                  <RefreshCw size={16} className={scanning ? 'animate-spin shrink-0' : 'shrink-0'} />
+                  <span>
+                    {deviceTracks.length > 0 ? t.deviceRescanButton : t.deviceScanButton}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={scanning}
+                  onClick={onPickDeviceFiles}
+                  className="min-h-[44px] px-4 py-2 rounded-xl border border-black/12 dark:border-white/12 text-sm font-medium flex items-center gap-2 hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-50"
+                >
+                  <FolderOpen size={16} className="shrink-0" />
+                  <span>{t.deviceSelectFilesButton}</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={scanning}
+                  onClick={() => webFilesInputRef.current?.click()}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-medium flex items-center gap-2 transition-colors disabled:opacity-50"
+                >
+                  <Music size={16} className="shrink-0" />
+                  <span>{t.deviceSelectFilesButton}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={scanning}
+                  onClick={() => webFolderInputRef.current?.click()}
+                  className="min-h-[44px] px-4 py-2 rounded-xl border border-black/12 dark:border-white/12 text-sm font-medium flex items-center gap-2 hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-50"
+                >
+                  <FolderOpen size={16} className="shrink-0" />
+                  <span>{t.deviceSelectFolderButton}</span>
+                </button>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       {errorMsg && (
