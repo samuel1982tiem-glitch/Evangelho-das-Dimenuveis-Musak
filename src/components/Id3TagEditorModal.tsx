@@ -1,26 +1,41 @@
 import { useEffect, useRef, useState } from 'react';
 import { Copy, ImagePlus, RefreshCw, Tag, Trash2, X } from 'lucide-react';
 import type { TranslationDictionary } from '../i18n/translations';
-import type { DeviceTrack } from '../types/musak';
-import { parseId3TagsFromFile, writeDeviceId3v23ToMp3 } from '../lib/id3';
+import type { Album, DeviceTrack, Track } from '../types/musak';
+import { parseId3TagsFromFile, parseId3v2Tags, writeDeviceId3v23ToMp3 } from '../lib/id3';
 import { clearNativeArtworkCache, seedNativeArtworkCache } from '../lib/deviceArtworkLoader';
 import { isAndroidNative, MusakNative } from '../lib/nativeBridge';
-import { processImageFileToJpeg, uint8ArrayToBase64 } from '../lib/storage';
+import {
+  deleteArtworkBinary,
+  processImageFileToJpeg,
+  readArtworkDataUrl,
+  readAudioBinaryBytes,
+  saveArtworkBinary,
+  saveAudioBinary,
+  saveTrack,
+  uint8ArrayToBase64,
+} from '../lib/storage';
 
 interface Id3TagEditorModalProps {
   isOpen: boolean;
   track: DeviceTrack | null;
+  libraryTrack?: Track | null;
+  libraryAlbum?: Album | null;
   t: TranslationDictionary;
   onClose: () => void;
   onUpdated: (updatedTrack: DeviceTrack, oldUri?: string) => void;
+  onLibraryTrackUpdated?: (updatedTrack: Track) => void;
 }
 
 export function Id3TagEditorModal({
   isOpen,
   track,
+  libraryTrack = null,
+  libraryAlbum = null,
   t,
   onClose,
   onUpdated,
+  onLibraryTrackUpdated,
 }: Id3TagEditorModalProps) {
   const [loadingTag, setLoadingTag] = useState(false);
   const [hasExistingTag, setHasExistingTag] = useState(false);
@@ -46,6 +61,8 @@ export function Id3TagEditorModal({
   const artInputRef = useRef<HTMLInputElement | null>(null);
   const previewObjectUrlRef = useRef<string | null>(null);
 
+  const isLibraryTarget = Boolean(libraryTrack && !track);
+
   const clearPreviewObjUrl = () => {
     if (previewObjectUrlRef.current) {
       URL.revokeObjectURL(previewObjectUrlRef.current);
@@ -54,7 +71,7 @@ export function Id3TagEditorModal({
   };
 
   useEffect(() => {
-    if (!isOpen || !track) return;
+    if (!isOpen || (!track && !libraryTrack)) return;
     let cancelled = false;
 
     clearPreviewObjUrl();
@@ -66,21 +83,82 @@ export function Id3TagEditorModal({
     setExistingWebCoverMime('image/jpeg');
     setRemoveCover(false);
 
-    const fallbackTitle = track.title || track.fileName?.replace(/\.[^/.]+$/, '') || '';
+    const fallbackTitle = libraryTrack
+      ? libraryTrack.title
+      : track?.title || track?.fileName?.replace(/\.[^/.]+$/, '') || '';
     setTitle(fallbackTitle);
-    setArtist(track.artist || '');
-    setAlbum(track.albumTitle || '');
-    setTrackNumber('');
-    setYear('');
-    setGenre('');
-    setPreviewUrl(track.artworkDataUrl || null);
+    setArtist(libraryTrack ? 'DIMENUVEL' : track?.artist || '');
+    setAlbum(libraryTrack ? libraryAlbum?.title || '' : track?.albumTitle || '');
+    setTrackNumber(libraryTrack ? String(libraryTrack.trackNumber || '') : '');
+    setYear(libraryAlbum?.releaseYear || '');
+    setGenre(libraryAlbum?.genre || '');
+    setPreviewUrl(track?.artworkDataUrl || null);
     setHasExistingTag(false);
     setTagVersion('');
     setLoadingTag(true);
 
     const loadTag = async () => {
       try {
-        if (isAndroidNative() && track.uri) {
+        if (libraryTrack) {
+          if (isAndroidNative()) {
+            const info = await MusakNative.readDeviceMp3Id3Tag({
+              audioFileName: libraryTrack.audioFileName,
+            });
+            if (cancelled) return;
+            setHasExistingTag(info.hasId3Tag);
+            setTagVersion(info.tagVersion || '');
+            setTitle(info.title || fallbackTitle);
+            setArtist(info.artist || 'DIMENUVEL');
+            setAlbum(info.album || libraryAlbum?.title || '');
+            setTrackNumber(
+              info.trackNumber && info.trackNumber > 0
+                ? String(info.trackNumber)
+                : String(libraryTrack.trackNumber || '')
+            );
+            setYear(info.year || libraryAlbum?.releaseYear || '');
+            setGenre(info.genre || libraryAlbum?.genre || '');
+            if (info.artworkDataUrl) {
+              setPreviewUrl(info.artworkDataUrl);
+            } else if (libraryTrack.artworkId || libraryAlbum?.artworkId) {
+              const fallbackArt = await readArtworkDataUrl(
+                libraryTrack.artworkId || libraryAlbum?.artworkId || ''
+              );
+              if (!cancelled) setPreviewUrl(fallbackArt);
+            }
+          } else {
+            const bytes = await readAudioBinaryBytes(libraryTrack.audioFileName);
+            if (cancelled) return;
+            if (bytes) {
+              const parsed = parseId3v2Tags(bytes);
+              const hasTag = Boolean(parsed.hasId3v2 || parsed.hasId3v1);
+              setHasExistingTag(hasTag);
+              setTagVersion(parsed.tagVersion || '');
+              setTitle(parsed.title || fallbackTitle);
+              setArtist(parsed.artist || 'DIMENUVEL');
+              setAlbum(parsed.album || libraryAlbum?.title || '');
+              setTrackNumber(
+                parsed.trackNumber && parsed.trackNumber > 0
+                  ? String(parsed.trackNumber)
+                  : String(libraryTrack.trackNumber || '')
+              );
+              setYear(parsed.year || libraryAlbum?.releaseYear || '');
+              setGenre(parsed.genre || libraryAlbum?.genre || '');
+              if (parsed.coverArtBytes && parsed.coverArtBytes.length > 0) {
+                setExistingWebCoverBytes(parsed.coverArtBytes);
+                setExistingWebCoverMime(parsed.coverMime || 'image/jpeg');
+                const blob = new Blob([parsed.coverArtBytes.slice().buffer], {
+                  type: parsed.coverMime || 'image/jpeg',
+                });
+                const url = URL.createObjectURL(blob);
+                previewObjectUrlRef.current = url;
+                setPreviewUrl(url);
+              }
+            }
+          }
+          return;
+        }
+
+        if (track && isAndroidNative() && track.uri) {
           const info = await MusakNative.readDeviceMp3Id3Tag({ uri: track.uri });
           if (cancelled) return;
           setHasExistingTag(info.hasId3Tag);
@@ -92,7 +170,7 @@ export function Id3TagEditorModal({
           setYear(info.year || '');
           setGenre(info.genre || '');
           setPreviewUrl(info.artworkDataUrl || null);
-        } else if (track.file) {
+        } else if (track?.file) {
           const parsed = await parseId3TagsFromFile(track.file);
           if (cancelled) return;
           const hasTag = Boolean(parsed.hasId3v2 || parsed.hasId3v1);
@@ -135,9 +213,12 @@ export function Id3TagEditorModal({
       cancelled = true;
       clearPreviewObjUrl();
     };
-  }, [isOpen, track]);
+  }, [isOpen, track, libraryTrack, libraryAlbum]);
 
-  if (!isOpen || !track) return null;
+  if (!isOpen || (!track && !libraryTrack)) return null;
+
+  const displayFileName = libraryTrack ? libraryTrack.audioFileName : track?.fileName || '';
+  const displayAlt = title || libraryTrack?.title || track?.title || '';
 
   const handleArtPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -168,7 +249,6 @@ export function Id3TagEditorModal({
   };
 
   const performSave = async (saveAsCopy: boolean) => {
-    if (!track) return;
     const cleanTitle = title.trim();
     if (!cleanTitle) {
       setErrorMsg(t.trackTitleRequired);
@@ -184,7 +264,80 @@ export function Id3TagEditorModal({
     setSaving(true);
 
     try {
-      if (isAndroidNative() && track.uri) {
+      // Case 1: Library Album Track
+      if (libraryTrack) {
+        const coverBase64 =
+          !removeCover && newCoverBytes ? uint8ArrayToBase64(newCoverBytes) : undefined;
+
+        let nextArtworkId = libraryTrack.artworkId;
+        if (removeCover && libraryTrack.artworkId) {
+          await deleteArtworkBinary(libraryTrack.artworkId).catch(() => undefined);
+          nextArtworkId = undefined;
+        } else if (newCoverBytes) {
+          const newArtId = `art_${crypto.randomUUID()}`;
+          await saveArtworkBinary(newArtId, newCoverBytes);
+          if (libraryTrack.artworkId) {
+            await deleteArtworkBinary(libraryTrack.artworkId).catch(() => undefined);
+          }
+          nextArtworkId = newArtId;
+        }
+
+        if (isAndroidNative()) {
+          await MusakNative.writeDeviceMp3Id3Tag({
+            audioFileName: libraryTrack.audioFileName,
+            title: cleanTitle,
+            artist: artist.trim(),
+            album: album.trim(),
+            trackNumber: validTrackNum,
+            year: year.trim(),
+            genre: genre.trim(),
+            coverBase64,
+            removeCover,
+            keepExistingCover: !removeCover && !newCoverBytes,
+            saveAsCopy: false,
+            suggestedFileName: libraryTrack.audioFileName,
+          });
+          clearNativeArtworkCache(`file:${libraryTrack.audioFileName}`);
+        } else {
+          const rawBytes = await readAudioBinaryBytes(libraryTrack.audioFileName);
+          if (rawBytes) {
+            const coverForTag = removeCover
+              ? undefined
+              : newCoverBytes || existingWebCoverBytes || undefined;
+            const coverMime = removeCover
+              ? undefined
+              : newCoverBytes
+                ? 'image/jpeg'
+                : existingWebCoverMime;
+            const taggedBytes = writeDeviceId3v23ToMp3(rawBytes, {
+              title: cleanTitle,
+              artist: artist.trim(),
+              album: album.trim(),
+              trackNumber: validTrackNum,
+              year: year.trim(),
+              genre: genre.trim(),
+              coverArtBytes: coverForTag,
+              coverMime,
+            });
+            await saveAudioBinary(libraryTrack.audioFileName, taggedBytes);
+          }
+        }
+
+        const updatedLibraryTrack: Track = {
+          ...libraryTrack,
+          title: cleanTitle,
+          trackNumber: validTrackNum > 0 ? validTrackNum : libraryTrack.trackNumber,
+          artworkId: nextArtworkId,
+          updatedAt: Date.now(),
+        };
+        await saveTrack(updatedLibraryTrack);
+        onLibraryTrackUpdated?.(updatedLibraryTrack);
+        onClose();
+        return;
+      }
+
+      // Case 2: Device MP3 Track (Android)
+      if (track && isAndroidNative() && track.uri) {
         const coverBase64 =
           !removeCover && newCoverBytes ? uint8ArrayToBase64(newCoverBytes) : undefined;
 
@@ -220,13 +373,15 @@ export function Id3TagEditorModal({
           artist: res.artist,
           albumTitle: res.album,
           artworkDataUrl: res.artworkDataUrl || undefined,
+          lastModifiedMs: Date.now(),
         };
         onUpdated(updated, track.uri);
         onClose();
         return;
       }
 
-      if (track.file) {
+      // Case 3: Device MP3 Track (Web)
+      if (track?.file) {
         const rawBytes = new Uint8Array(await track.file.arrayBuffer());
         const coverForTag = removeCover
           ? undefined
@@ -267,7 +422,6 @@ export function Id3TagEditorModal({
           });
         }
 
-        // Download tagged MP3 so the user receives the updated file on Web
         const downloadUrl = URL.createObjectURL(taggedBlob);
         const a = document.createElement('a');
         a.href = downloadUrl;
@@ -281,6 +435,8 @@ export function Id3TagEditorModal({
           ...track,
           file: newFile,
           fileName: outFileName,
+          fileSizeBytes: newFile.size,
+          lastModifiedMs: newFile.lastModified,
           title: cleanTitle,
           artist: artist.trim(),
           albumTitle: album.trim(),
@@ -307,12 +463,12 @@ export function Id3TagEditorModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 p-0 sm:p-4"
+      className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/55 p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="id3-modal-title"
     >
-      <div className="w-full sm:max-w-lg max-h-[92vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-white dark:bg-[#16191F] border border-black/10 dark:border-white/10 shadow-xl overflow-hidden">
+      <div className="w-full sm:max-w-lg max-h-[92vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-white dark:bg-[#16191F] text-[#111318] dark:text-[#F2F4F7] border border-black/10 dark:border-white/10 shadow-xl overflow-hidden">
         <div className="px-5 py-4 border-b border-black/8 dark:border-white/8 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <Tag size={18} className="shrink-0 text-[#1D4ED8] dark:text-[#60A5FA]" />
@@ -340,9 +496,9 @@ export function Id3TagEditorModal({
         >
           {/* File name & Detected Tag Banner */}
           <div className="p-3 rounded-xl bg-black/4 dark:bg-white/4 border border-black/8 dark:border-white/8 space-y-1.5">
-            {track.fileName && (
+            {displayFileName && (
               <div className="text-xs font-mono-tabular text-[#6B7280] dark:text-[#9CA3AF] break-all">
-                {track.fileName}
+                {displayFileName}
               </div>
             )}
             {loadingTag ? (
@@ -469,7 +625,7 @@ export function Id3TagEditorModal({
                 {previewUrl ? (
                   <img
                     src={previewUrl}
-                    alt={title || track.title}
+                    alt={displayAlt}
                     className="w-full h-full object-cover"
                   />
                 ) : (
@@ -509,7 +665,7 @@ export function Id3TagEditorModal({
             </div>
           </div>
 
-          {!isAndroidNative() && (
+          {!isAndroidNative() && !isLibraryTarget && (
             <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] leading-relaxed">
               {t.id3WebSaveNote}
             </p>
@@ -525,7 +681,7 @@ export function Id3TagEditorModal({
           {errorMsg && (
             <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/25 text-red-600 dark:text-red-400 text-sm space-y-2.5 break-words">
               <p>{errorMsg}</p>
-              {canOfferCopyFallback && isAndroidNative() && (
+              {canOfferCopyFallback && isAndroidNative() && !isLibraryTarget && (
                 <button
                   type="button"
                   disabled={saving}

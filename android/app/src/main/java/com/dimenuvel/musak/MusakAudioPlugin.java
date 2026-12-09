@@ -419,7 +419,10 @@ public class MusakAudioPlugin extends Plugin {
                 MediaStore.Audio.Media.ARTIST,
                 MediaStore.Audio.Media.ALBUM,
                 MediaStore.Audio.Media.DURATION,
-                MediaStore.Audio.Media.DISPLAY_NAME
+                MediaStore.Audio.Media.DISPLAY_NAME,
+                MediaStore.Audio.Media.SIZE,
+                MediaStore.Audio.Media.DATE_ADDED,
+                MediaStore.Audio.Media.DATE_MODIFIED
             };
             String selection =
                 MediaStore.Audio.Media.IS_RINGTONE + " = 0 AND " +
@@ -441,6 +444,9 @@ public class MusakAudioPlugin extends Plugin {
                     int albumIdx = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM);
                     int durIdx = cursor.getColumnIndex(MediaStore.Audio.Media.DURATION);
                     int nameIdx = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME);
+                    int sizeIdx = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE);
+                    int addedIdx = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_ADDED);
+                    int modIdx = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_MODIFIED);
 
                     while (cursor.moveToNext()) {
                         long mediaId = cursor.getLong(idIdx);
@@ -464,6 +470,9 @@ public class MusakAudioPlugin extends Plugin {
 
                         long durMs = durIdx >= 0 ? cursor.getLong(durIdx) : 0L;
                         double durSec = Math.max(0.0, durMs / 1000.0);
+                        long fileSizeBytes = sizeIdx >= 0 ? Math.max(0L, cursor.getLong(sizeIdx)) : 0L;
+                        long dateAddedMs = addedIdx >= 0 ? Math.max(0L, cursor.getLong(addedIdx)) * 1000L : 0L;
+                        long lastModifiedMs = modIdx >= 0 ? Math.max(0L, cursor.getLong(modIdx)) * 1000L : 0L;
 
                         JSObject item = new JSObject();
                         item.put("id", "dev_ms_" + mediaId);
@@ -473,6 +482,9 @@ public class MusakAudioPlugin extends Plugin {
                         item.put("durationSec", durSec);
                         item.put("uri", contentUri.toString());
                         item.put("fileName", fileName);
+                        item.put("fileSizeBytes", fileSizeBytes);
+                        item.put("dateAddedMs", dateAddedMs);
+                        item.put("lastModifiedMs", lastModifiedMs);
                         tracksArr.put(item);
                     }
                 }
@@ -542,11 +554,21 @@ public class MusakAudioPlugin extends Plugin {
                 }
 
                 String fileName = "audio";
+                long fileSizeBytes = 0L;
+                long lastModifiedMs = 0L;
                 try (Cursor cursor = getContext().getContentResolver().query(uri, null, null, null, null)) {
                     if (cursor != null && cursor.moveToFirst()) {
                         int nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
                         if (nameIdx >= 0 && cursor.getString(nameIdx) != null) {
                             fileName = cursor.getString(nameIdx);
+                        }
+                        int sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE);
+                        if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                            fileSizeBytes = Math.max(0L, cursor.getLong(sizeIdx));
+                        }
+                        int modIdx = cursor.getColumnIndex("last_modified");
+                        if (modIdx >= 0 && !cursor.isNull(modIdx)) {
+                            lastModifiedMs = Math.max(0L, cursor.getLong(modIdx));
                         }
                     }
                 } catch (Exception ignored) {
@@ -603,6 +625,9 @@ public class MusakAudioPlugin extends Plugin {
                 obj.put("durationSec", durationSec);
                 obj.put("uri", uri.toString());
                 obj.put("fileName", fileName);
+                obj.put("fileSizeBytes", fileSizeBytes);
+                obj.put("dateAddedMs", lastModifiedMs);
+                obj.put("lastModifiedMs", lastModifiedMs);
                 if (artDataUrl != null) {
                     obj.put("artworkDataUrl", artDataUrl);
                 }
@@ -812,26 +837,271 @@ public class MusakAudioPlugin extends Plugin {
         return ret;
     }
 
+    private static String describeAudioEncoding(String mime, boolean isMp3, int bitrateKbps, boolean isCbr320) {
+        String lower = mime != null ? mime.toLowerCase(Locale.ROOT) : "";
+        if (isMp3 || lower.contains("mpeg") || lower.contains("mp3")) {
+            if (isCbr320) return "MP3 (MPEG-1 Layer III · 320 kbps CBR)";
+            if (bitrateKbps > 0) return "MP3 (MPEG Audio · " + bitrateKbps + " kbps)";
+            return "MP3 (MPEG Audio)";
+        }
+        if (lower.contains("mp4a") || lower.contains("aac") || lower.contains("mp4") || lower.contains("m4a")) {
+            return bitrateKbps > 0 ? "AAC / M4A (" + bitrateKbps + " kbps)" : "AAC / M4A";
+        }
+        if (lower.contains("flac")) return "FLAC (Lossless)";
+        if (lower.contains("wav") || lower.contains("raw") || lower.contains("pcm")) return "WAV / Linear PCM";
+        if (lower.contains("ogg") || lower.contains("vorbis")) return "Ogg Vorbis";
+        if (lower.contains("opus")) return "Opus Audio";
+        return !lower.isEmpty() ? lower.toUpperCase(Locale.ROOT) : "Audio";
+    }
+
+    @PluginMethod
+    public void getTrackFileInfo(PluginCall call) {
+        String uriStr = call.getString("uri", "");
+        String audioFileName = call.getString("audioFileName", "");
+        if (uriStr.isEmpty() && audioFileName.isEmpty()) {
+            call.reject("uri or audioFileName is required");
+            return;
+        }
+
+        workerExecutor.execute(() -> {
+            File tempCopy = null;
+            try {
+                String fileName = audioFileName;
+                long fileSizeBytes = 0L;
+                long createdAtMs = 0L;
+                long modifiedAtMs = 0L;
+                String mimeType = "";
+                String locationLabel = "";
+                int bitrateKbps = 0;
+                int sampleRateHz = 0;
+                int channels = 0;
+                double durationSec = 0.0;
+                boolean isCbr320 = false;
+                String tagVersion = "";
+
+                File targetLocalFile = null;
+                Uri targetUri = null;
+
+                if (!audioFileName.isEmpty()) {
+                    targetLocalFile = new File(getAudioDir(), audioFileName);
+                    if (!targetLocalFile.exists()) {
+                        call.reject("Audio file not found");
+                        return;
+                    }
+                    fileName = targetLocalFile.getName();
+                    fileSizeBytes = targetLocalFile.length();
+                    modifiedAtMs = targetLocalFile.lastModified();
+                    createdAtMs = modifiedAtMs;
+                    mimeType = "audio/mpeg";
+                    locationLabel = "Private Library Storage";
+                } else {
+                    targetUri = Uri.parse(uriStr);
+                    try (Cursor cursor = getContext().getContentResolver().query(targetUri, null, null, null, null)) {
+                        if (cursor != null && cursor.moveToFirst()) {
+                            int nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                            if (nameIdx >= 0 && cursor.getString(nameIdx) != null) {
+                                fileName = cursor.getString(nameIdx);
+                            }
+                            int sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE);
+                            if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                                fileSizeBytes = Math.max(0L, cursor.getLong(sizeIdx));
+                            }
+                            int addedIdx = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_ADDED);
+                            if (addedIdx >= 0 && !cursor.isNull(addedIdx)) {
+                                createdAtMs = Math.max(0L, cursor.getLong(addedIdx)) * 1000L;
+                            }
+                            int modIdx = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_MODIFIED);
+                            if (modIdx >= 0 && !cursor.isNull(modIdx)) {
+                                modifiedAtMs = Math.max(0L, cursor.getLong(modIdx)) * 1000L;
+                            }
+                            int docModIdx = cursor.getColumnIndex("last_modified");
+                            if (modifiedAtMs == 0L && docModIdx >= 0 && !cursor.isNull(docModIdx)) {
+                                modifiedAtMs = Math.max(0L, cursor.getLong(docModIdx));
+                            }
+                            int mimeIdx = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE);
+                            if (mimeIdx >= 0 && cursor.getString(mimeIdx) != null) {
+                                mimeType = cursor.getString(mimeIdx);
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                int relIdx = cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH);
+                                if (relIdx >= 0 && cursor.getString(relIdx) != null) {
+                                    locationLabel = cursor.getString(relIdx);
+                                }
+                            }
+                            if (locationLabel.isEmpty()) {
+                                int dataIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DATA);
+                                if (dataIdx >= 0 && cursor.getString(dataIdx) != null) {
+                                    File parent = new File(cursor.getString(dataIdx)).getParentFile();
+                                    if (parent != null) locationLabel = parent.getName();
+                                }
+                            }
+                        }
+                    } catch (Exception ignored) {
+                    }
+                    if (mimeType.isEmpty()) {
+                        String probed = getContext().getContentResolver().getType(targetUri);
+                        if (probed != null) mimeType = probed;
+                    }
+                    if (locationLabel.isEmpty()) {
+                        String path = targetUri.getLastPathSegment();
+                        if (path != null && path.contains("/")) {
+                            int idx = path.lastIndexOf('/');
+                            if (idx > 0) locationLabel = path.substring(0, idx);
+                        }
+                    }
+                }
+
+                // Extract audio codec metrics via MediaExtractor
+                MediaExtractor extractor = new MediaExtractor();
+                try {
+                    if (targetLocalFile != null) {
+                        extractor.setDataSource(targetLocalFile.getAbsolutePath());
+                    } else {
+                        extractor.setDataSource(getContext(), targetUri, null);
+                    }
+                    for (int i = 0; i < extractor.getTrackCount(); i++) {
+                        MediaFormat fmt = extractor.getTrackFormat(i);
+                        String fmtMime = fmt.getString(MediaFormat.KEY_MIME);
+                        if (fmtMime != null && fmtMime.startsWith("audio/")) {
+                            if (mimeType.isEmpty()) mimeType = fmtMime;
+                            if (fmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                                sampleRateHz = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+                            }
+                            if (fmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                                channels = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+                            }
+                            if (fmt.containsKey(MediaFormat.KEY_BIT_RATE)) {
+                                int br = fmt.getInteger(MediaFormat.KEY_BIT_RATE);
+                                if (br > 0) bitrateKbps = Math.round(br / 1000f);
+                            }
+                            if (fmt.containsKey(MediaFormat.KEY_DURATION)) {
+                                long durUs = fmt.getLong(MediaFormat.KEY_DURATION);
+                                if (durUs > 0) durationSec = durUs / 1_000_000.0;
+                            }
+                            break;
+                        }
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    try {
+                        extractor.release();
+                    } catch (Exception ignored) {
+                    }
+                }
+
+                // Fallback bitrate/duration via MediaMetadataRetriever
+                if (bitrateKbps == 0 || durationSec <= 0.0 || mimeType.isEmpty()) {
+                    MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+                    try {
+                        if (targetLocalFile != null) {
+                            mmr.setDataSource(targetLocalFile.getAbsolutePath());
+                        } else {
+                            mmr.setDataSource(getContext(), targetUri);
+                        }
+                        if (bitrateKbps == 0) {
+                            String brStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE);
+                            if (brStr != null) bitrateKbps = Math.round(Long.parseLong(brStr) / 1000f);
+                        }
+                        if (durationSec <= 0.0) {
+                            String dStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+                            if (dStr != null) durationSec = Math.max(0.0, Long.parseLong(dStr) / 1000.0);
+                        }
+                        if (mimeType.isEmpty()) {
+                            String mStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE);
+                            if (mStr != null) mimeType = mStr;
+                        }
+                    } catch (Exception ignored) {
+                    } finally {
+                        try {
+                            mmr.release();
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+
+                boolean looksMp3 = (fileName != null && fileName.toLowerCase(Locale.ROOT).endsWith(".mp3"))
+                    || (mimeType != null && (mimeType.toLowerCase(Locale.ROOT).contains("mpeg") || mimeType.toLowerCase(Locale.ROOT).contains("mp3")));
+
+                if (looksMp3) {
+                    File inspectFile = targetLocalFile;
+                    if (inspectFile == null && targetUri != null) {
+                        tempCopy = new File(getTempDir(), "info_" + UUID.randomUUID().toString() + ".mp3");
+                        copyUriToFile(targetUri, tempCopy);
+                        inspectFile = tempCopy;
+                        if (fileSizeBytes == 0L) fileSizeBytes = tempCopy.length();
+                    }
+                    if (inspectFile != null && inspectFile.exists()) {
+                        Mp3Tools.ParsedId3Metadata parsed = Mp3Tools.parseAllId3Tags(inspectFile);
+                        if (parsed.tagVersion != null) tagVersion = parsed.tagVersion;
+                        Mp3Tools.Inspection info = Mp3Tools.inspectMp3File(inspectFile);
+                        if (info.isValidMp3) {
+                            isCbr320 = info.isCbr320;
+                            if (info.bitrateKbps > 0) bitrateKbps = info.bitrateKbps;
+                            if (info.sampleRateHz > 0) sampleRateHz = info.sampleRateHz;
+                            if (info.channels > 0) channels = info.channels;
+                            if (info.durationSec > 0) durationSec = info.durationSec;
+                        }
+                    }
+                }
+
+                if (createdAtMs == 0L && modifiedAtMs > 0L) createdAtMs = modifiedAtMs;
+
+                JSObject ret = new JSObject();
+                ret.put("fileName", fileName != null ? fileName : "");
+                ret.put("fileSizeBytes", fileSizeBytes);
+                ret.put("mimeType", mimeType != null ? mimeType : "");
+                ret.put("encoding", describeAudioEncoding(mimeType, looksMp3, bitrateKbps, isCbr320));
+                ret.put("bitrateKbps", bitrateKbps);
+                ret.put("isCbr320", isCbr320);
+                ret.put("sampleRateHz", sampleRateHz);
+                ret.put("channels", channels);
+                ret.put("durationSec", durationSec);
+                ret.put("tagVersion", tagVersion);
+                ret.put("createdAtMs", createdAtMs);
+                ret.put("modifiedAtMs", modifiedAtMs);
+                ret.put("locationLabel", locationLabel);
+                call.resolve(ret);
+            } catch (Exception ex) {
+                call.reject(ex.getMessage() != null ? ex.getMessage() : "Failed to inspect audio file");
+            } finally {
+                if (tempCopy != null && tempCopy.exists()) tempCopy.delete();
+            }
+        });
+    }
+
     @PluginMethod
     public void readDeviceMp3Id3Tag(PluginCall call) {
         String uriStr = call.getString("uri", "");
-        if (uriStr.isEmpty()) {
-            call.reject("uri is required");
+        String audioFileName = call.getString("audioFileName", "");
+        if (uriStr.isEmpty() && audioFileName.isEmpty()) {
+            call.reject("uri or audioFileName is required");
             return;
         }
         workerExecutor.execute(() -> {
-            File tempFile = new File(getTempDir(), "id3_read_" + UUID.randomUUID().toString() + ".mp3");
+            File tempFile = null;
             try {
-                Uri uri = Uri.parse(uriStr);
-                copyUriToFile(uri, tempFile);
-                Mp3Tools.ParsedId3Metadata parsed = Mp3Tools.parseAllId3Tags(tempFile);
+                File inspectTarget;
+                if (!audioFileName.isEmpty()) {
+                    inspectTarget = new File(getAudioDir(), audioFileName);
+                    if (!inspectTarget.exists()) {
+                        call.reject("Audio file not found");
+                        return;
+                    }
+                } else {
+                    tempFile = new File(getTempDir(), "id3_read_" + UUID.randomUUID().toString() + ".mp3");
+                    Uri uri = Uri.parse(uriStr);
+                    copyUriToFile(uri, tempFile);
+                    inspectTarget = tempFile;
+                }
+
+                Mp3Tools.ParsedId3Metadata parsed = Mp3Tools.parseAllId3Tags(inspectTarget);
                 boolean hasTag = parsed.hasId3v2 || parsed.hasId3v1;
 
                 byte[] coverBytes = parsed.coverArtBytes;
                 if ((coverBytes == null || coverBytes.length == 0) && hasTag) {
                     MediaMetadataRetriever mmr = new MediaMetadataRetriever();
                     try {
-                        mmr.setDataSource(tempFile.getAbsolutePath());
+                        mmr.setDataSource(inspectTarget.getAbsolutePath());
                         coverBytes = mmr.getEmbeddedPicture();
                     } catch (Exception ignored) {
                     } finally {
@@ -861,7 +1131,7 @@ public class MusakAudioPlugin extends Plugin {
             } catch (Exception ex) {
                 call.reject(ex.getMessage() != null ? ex.getMessage() : "Failed to read MP3 ID3 tag");
             } finally {
-                if (tempFile.exists()) tempFile.delete();
+                if (tempFile != null && tempFile.exists()) tempFile.delete();
             }
         });
     }
@@ -869,8 +1139,9 @@ public class MusakAudioPlugin extends Plugin {
     @PluginMethod
     public void writeDeviceMp3Id3Tag(PluginCall call) {
         String uriStr = call.getString("uri", "");
-        if (uriStr.isEmpty()) {
-            call.reject("uri is required");
+        String audioFileName = call.getString("audioFileName", "");
+        if (uriStr.isEmpty() && audioFileName.isEmpty()) {
+            call.reject("uri or audioFileName is required");
             return;
         }
         String title = call.getString("title", "");
@@ -886,11 +1157,25 @@ public class MusakAudioPlugin extends Plugin {
         String suggestedFileName = call.getString("suggestedFileName", "track.mp3");
 
         workerExecutor.execute(() -> {
-            File srcTemp = new File(getTempDir(), "id3_src_" + UUID.randomUUID().toString() + ".mp3");
+            File srcTemp = null;
             File outTemp = new File(getTempDir(), "id3_out_" + UUID.randomUUID().toString() + ".mp3");
             try {
-                Uri targetUri = Uri.parse(uriStr);
-                copyUriToFile(targetUri, srcTemp);
+                File localLibraryFile = !audioFileName.isEmpty() ? new File(getAudioDir(), audioFileName) : null;
+                File sourceForWrite;
+                Uri targetUri = !uriStr.isEmpty() ? Uri.parse(uriStr) : null;
+
+                if (localLibraryFile != null) {
+                    if (!localLibraryFile.exists()) {
+                        call.reject("Audio file not found");
+                        return;
+                    }
+                    sourceForWrite = localLibraryFile;
+                    targetUri = Uri.fromFile(localLibraryFile);
+                } else {
+                    srcTemp = new File(getTempDir(), "id3_src_" + UUID.randomUUID().toString() + ".mp3");
+                    copyUriToFile(targetUri, srcTemp);
+                    sourceForWrite = srcTemp;
+                }
 
                 byte[] coverForTag = null;
                 if (!removeCover) {
@@ -901,7 +1186,7 @@ public class MusakAudioPlugin extends Plugin {
                         byte[] decoded = Base64.decode(rawB64, Base64.DEFAULT);
                         coverForTag = scaleImageToJpeg(decoded, 1000, 90);
                     } else if (keepExistingCover) {
-                        Mp3Tools.ParsedId3Metadata existing = Mp3Tools.parseAllId3Tags(srcTemp);
+                        Mp3Tools.ParsedId3Metadata existing = Mp3Tools.parseAllId3Tags(sourceForWrite);
                         if (existing.coverArtBytes != null && existing.coverArtBytes.length > 0) {
                             coverForTag = scaleImageToJpeg(existing.coverArtBytes, 1000, 90);
                             if (coverForTag == null) {
@@ -910,7 +1195,7 @@ public class MusakAudioPlugin extends Plugin {
                         } else {
                             MediaMetadataRetriever mmr = new MediaMetadataRetriever();
                             try {
-                                mmr.setDataSource(srcTemp.getAbsolutePath());
+                                mmr.setDataSource(sourceForWrite.getAbsolutePath());
                                 byte[] embedded = mmr.getEmbeddedPicture();
                                 coverForTag = scaleImageToJpeg(embedded, 1000, 90);
                             } catch (Exception ignored) {
@@ -927,7 +1212,7 @@ public class MusakAudioPlugin extends Plugin {
                 byte[] previewJpeg = coverForTag != null ? scaleImageToJpeg(coverForTag, 512, 86) : null;
 
                 Mp3Tools.writeDeviceId3v23ToFile(
-                    srcTemp,
+                    sourceForWrite,
                     outTemp,
                     title != null ? title.trim() : "",
                     artist != null ? artist.trim() : "",
@@ -938,7 +1223,7 @@ public class MusakAudioPlugin extends Plugin {
                     coverForTag
                 );
 
-                if (srcTemp.exists()) srcTemp.delete();
+                if (srcTemp != null && srcTemp.exists()) srcTemp.delete();
 
                 PendingId3Write pending = new PendingId3Write();
                 pending.call = call;
@@ -950,6 +1235,22 @@ public class MusakAudioPlugin extends Plugin {
                 pending.trackNumber = Math.max(0, trackNumber);
                 pending.year = year != null ? year.trim() : "";
                 pending.previewJpegBytes = previewJpeg;
+
+                if (localLibraryFile != null && !saveAsCopy) {
+                    try (FileInputStream fis = new FileInputStream(outTemp);
+                         FileOutputStream fos = new FileOutputStream(localLibraryFile, false)) {
+                        byte[] buf = new byte[32768];
+                        int n;
+                        while ((n = fis.read(buf)) != -1) {
+                            fos.write(buf, 0, n);
+                        }
+                        fos.flush();
+                    }
+                    if (outTemp.exists()) outTemp.delete();
+                    updateDeviceArtCacheAfterEdit(targetUri, previewJpeg);
+                    call.resolve(buildId3WriteResponse(targetUri, false, pending));
+                    return;
+                }
 
                 if (saveAsCopy) {
                     if (pendingId3Copy != null && pendingId3Copy.taggedTempFile != null && pendingId3Copy.taggedTempFile.exists()) {
@@ -1018,7 +1319,7 @@ public class MusakAudioPlugin extends Plugin {
                     return;
                 }
             } catch (Exception ex) {
-                if (srcTemp.exists()) srcTemp.delete();
+                if (srcTemp != null && srcTemp.exists()) srcTemp.delete();
                 if (outTemp.exists()) outTemp.delete();
                 call.reject(ex.getMessage() != null ? ex.getMessage() : "Failed to write MP3 ID3 tag");
             }

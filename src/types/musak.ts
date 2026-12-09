@@ -103,6 +103,9 @@ export interface DeviceTrack {
   file?: File;
   artworkDataUrl?: string;
   fileName?: string;
+  fileSizeBytes?: number;
+  dateAddedMs?: number;
+  lastModifiedMs?: number;
 }
 
 export interface PlayerDisplayTrack {
@@ -115,5 +118,6 @@ export interface PlayerDisplayTrack {
   artworkId?: string;
   artworkDataUrl?: string;
   sourceTrack?: Track;
+  sourceDeviceTrack?: DeviceTrack;
   isDeviceTrack: boolean;
 }

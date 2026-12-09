@@ -1,6 +1,7 @@
 import {
   ChevronDown,
   FileText,
+  Info,
   Pause,
   Play,
   Repeat,
@@ -10,6 +11,7 @@ import {
   SkipForward,
   SlidersHorizontal,
   Square,
+  Tag,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -23,6 +25,21 @@ export function formatDuration(seconds: number): string {
   const mins = Math.floor(totalSec / 60);
   const secs = totalSec % 60;
   return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
+export function isPlayerTrackMp3(track: PlayerDisplayTrack): boolean {
+  if (track.sourceTrack) return true;
+  const dev = track.sourceDeviceTrack;
+  if (!dev) return false;
+  const fileName = (dev.fileName || '').toLowerCase();
+  const uri = (dev.uri || '').toLowerCase();
+  const mime = (dev.file?.type || '').toLowerCase();
+  return (
+    fileName.endsWith('.mp3') ||
+    uri.endsWith('.mp3') ||
+    mime === 'audio/mpeg' ||
+    mime === 'audio/mp3'
+  );
 }
 
 interface MiniPlayerBarProps {
@@ -134,6 +151,8 @@ interface FullPlayerModalProps {
   onOpenLyrics: (track: Track) => void;
   equalizerEnabled: boolean;
   onOpenEqualizer: () => void;
+  onOpenFileInfo: () => void;
+  onOpenModifyId3: () => void;
 }
 
 export function FullPlayerModal({
@@ -155,9 +174,12 @@ export function FullPlayerModal({
   onOpenLyrics,
   equalizerEnabled,
   onOpenEqualizer,
+  onOpenFileInfo,
+  onOpenModifyId3,
 }: FullPlayerModalProps) {
   if (!isOpen || !track) return null;
 
+  const canModifyId3 = isPlayerTrackMp3(track);
   const maxDuration = state.durationSec > 0 ? state.durationSec : track.durationSec || 1;
   const currentTime = Math.min(state.currentTimeSec, maxDuration);
   const metaLine = [
@@ -237,13 +259,33 @@ export function FullPlayerModal({
         </div>
 
         <div className="space-y-6">
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <h2 className="text-xl sm:text-2xl font-semibold tracking-tight break-words leading-snug">
               {track.title}
             </h2>
             <p className="text-sm text-[#6B7280] dark:text-[#9CA3AF] break-words leading-snug">
               {metaLine}
             </p>
+            <div className="flex flex-wrap items-center gap-2 pt-2">
+              {canModifyId3 && (
+                <button
+                  type="button"
+                  onClick={onOpenModifyId3}
+                  className="min-h-[38px] px-3 py-1.5 rounded-xl border border-black/12 dark:border-white/12 bg-white/75 dark:bg-white/4 text-xs font-medium text-[#374151] dark:text-[#D1D5DB] hover:bg-black/5 dark:hover:bg-white/10 transition-colors inline-flex items-center gap-1.5"
+                >
+                  <Tag size={14} className="shrink-0 text-[#1D4ED8] dark:text-[#60A5FA]" />
+                  <span>{t.playerModifyId3}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onOpenFileInfo}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl border border-black/12 dark:border-white/12 bg-white/75 dark:bg-white/4 text-xs font-medium text-[#374151] dark:text-[#D1D5DB] hover:bg-black/5 dark:hover:bg-white/10 transition-colors inline-flex items-center gap-1.5"
+              >
+                <Info size={14} className="shrink-0 text-[#1D4ED8] dark:text-[#60A5FA]" />
+                <span>{t.playerFileInfo}</span>
+              </button>
+            </div>
           </div>
 
           {/* Seek Bar */}

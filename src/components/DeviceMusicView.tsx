@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDownWideNarrow,
+  ArrowUpDown,
+  ArrowUpNarrowWide,
+  Check,
   FolderOpen,
   Music,
   Play,
@@ -117,6 +121,37 @@ function normalizeSearch(value: string): string {
     .trim();
 }
 
+type DeviceSortField = 'title' | 'fileName' | 'date' | 'size' | 'artist' | 'duration';
+type DeviceSortDirection = 'asc' | 'desc';
+
+function formatFileSizeShort(bytes?: number): string | null {
+  if (!bytes || bytes <= 0) return null;
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatShortDate(ms?: number): string | null {
+  if (!ms || ms <= 0) return null;
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    }).format(new Date(ms));
+  } catch {
+    return null;
+  }
+}
+
+function getTrackTimestamp(tr: DeviceTrack): number {
+  return tr.lastModifiedMs || tr.dateAddedMs || tr.file?.lastModified || 0;
+}
+
+function getTrackSize(tr: DeviceTrack): number {
+  return tr.fileSizeBytes ?? tr.file?.size ?? 0;
+}
+
 export function DeviceMusicView({
   deviceTracks,
   scanning,
@@ -133,24 +168,76 @@ export function DeviceMusicView({
   onEditId3,
 }: DeviceMusicViewProps) {
   const [query, setQuery] = useState('');
+  const [sortField, setSortField] = useState<DeviceSortField>('title');
+  const [sortDir, setSortDir] = useState<DeviceSortDirection>('asc');
+  const [sortMenuOpen, setSortMenuOpen] = useState(false);
+  const sortContainerRef = useRef<HTMLDivElement | null>(null);
   const webFilesInputRef = useRef<HTMLInputElement | null>(null);
   const webFolderInputRef = useRef<HTMLInputElement | null>(null);
 
   const isNative = isAndroidNative();
 
-  const filteredTracks = useMemo(() => {
+  useEffect(() => {
+    if (!sortMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (sortContainerRef.current && !sortContainerRef.current.contains(e.target as Node)) {
+        setSortMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [sortMenuOpen]);
+
+  const sortedAndFilteredTracks = useMemo(() => {
     const q = normalizeSearch(query);
-    if (!q) return deviceTracks;
-    return deviceTracks.filter((tr) => {
-      const haystack = normalizeSearch(
-        `${tr.title} ${tr.artist} ${tr.albumTitle} ${tr.fileName || ''}`
-      );
-      return haystack.includes(q);
+    const matching = q
+      ? deviceTracks.filter((tr) => {
+          const haystack = normalizeSearch(
+            `${tr.title} ${tr.artist} ${tr.albumTitle} ${tr.fileName || ''}`
+          );
+          return haystack.includes(q);
+        })
+      : deviceTracks.slice();
+
+    const dirMultiplier = sortDir === 'asc' ? 1 : -1;
+    return matching.sort((a, b) => {
+      let cmp = 0;
+      if (sortField === 'title') {
+        cmp = a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true });
+      } else if (sortField === 'fileName') {
+        const fa = a.fileName || a.title;
+        const fb = b.fileName || b.title;
+        cmp = fa.localeCompare(fb, undefined, { sensitivity: 'base', numeric: true });
+      } else if (sortField === 'artist') {
+        const aa = a.artist || '';
+        const ab = b.artist || '';
+        cmp = aa.localeCompare(ab, undefined, { sensitivity: 'base', numeric: true });
+      } else if (sortField === 'date') {
+        cmp = getTrackTimestamp(a) - getTrackTimestamp(b);
+      } else if (sortField === 'size') {
+        cmp = getTrackSize(a) - getTrackSize(b);
+      } else if (sortField === 'duration') {
+        cmp = (a.durationSec || 0) - (b.durationSec || 0);
+      }
+      if (cmp === 0) {
+        cmp = a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true });
+      }
+      return cmp * dirMultiplier;
     });
-  }, [deviceTracks, query]);
+  }, [deviceTracks, query, sortField, sortDir]);
+
+  const handleSelectSortField = (field: DeviceSortField) => {
+    if (sortField === field) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortField(field);
+      setSortDir(field === 'date' || field === 'size' ? 'desc' : 'asc');
+    }
+    setSortMenuOpen(false);
+  };
 
   const countLabel = query.trim()
-    ? t.deviceFilteredCount(filteredTracks.length, deviceTracks.length)
+    ? t.deviceFilteredCount(sortedAndFilteredTracks.length, deviceTracks.length)
     : t.deviceSongsCount(deviceTracks.length);
 
   return (
@@ -280,16 +367,77 @@ export function DeviceMusicView({
             )}
           </div>
 
-          {filteredTracks.length > 0 && (
+          {sortedAndFilteredTracks.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <span className="text-xs text-[#6B7280] dark:text-[#9CA3AF] font-mono-tabular">
                 {countLabel}
               </span>
 
               <div className="flex flex-wrap items-center gap-2">
+                {/* Sort Control Dropdown + Direction Toggle */}
+                <div ref={sortContainerRef} className="relative flex items-center">
+                  <button
+                    type="button"
+                    onClick={() => setSortMenuOpen((o) => !o)}
+                    aria-expanded={sortMenuOpen}
+                    aria-haspopup="menu"
+                    className="min-h-[44px] px-3.5 py-2 rounded-l-xl border border-black/12 dark:border-white/12 text-sm font-medium flex items-center gap-2 hover:bg-black/5 dark:hover:bg-white/5 transition-colors bg-white dark:bg-[#16191F]"
+                  >
+                    <ArrowUpDown size={15} className="shrink-0 text-[#1D4ED8] dark:text-[#60A5FA]" />
+                    <span>{t.deviceSortFields[sortField]}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))}
+                    aria-label={sortDir === 'asc' ? t.deviceSortAsc : t.deviceSortDesc}
+                    title={sortDir === 'asc' ? t.deviceSortAsc : t.deviceSortDesc}
+                    className="min-h-[44px] min-w-[42px] px-2.5 py-2 rounded-r-xl border border-l-0 border-black/12 dark:border-white/12 text-sm font-medium flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/5 transition-colors bg-white dark:bg-[#16191F]"
+                  >
+                    {sortDir === 'asc' ? (
+                      <ArrowUpNarrowWide size={16} className="shrink-0" />
+                    ) : (
+                      <ArrowDownWideNarrow size={16} className="shrink-0" />
+                    )}
+                  </button>
+
+                  {sortMenuOpen && (
+                    <div
+                      role="menu"
+                      aria-label={t.deviceSortLabel}
+                      className="absolute right-0 top-full mt-1.5 z-30 min-w-[200px] rounded-xl bg-white dark:bg-[#1C2028] border border-black/10 dark:border-white/12 shadow-lg py-1.5"
+                    >
+                      <div className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#6B7280] dark:text-[#9CA3AF]">
+                        {t.deviceSortLabel}
+                      </div>
+                      {(
+                        ['title', 'fileName', 'date', 'size', 'artist', 'duration'] as DeviceSortField[]
+                      ).map((field) => {
+                        const selected = sortField === field;
+                        return (
+                          <button
+                            key={field}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={selected}
+                            onClick={() => handleSelectSortField(field)}
+                            className={`w-full min-h-[40px] px-3 py-2 text-left text-sm flex items-center justify-between gap-3 transition-colors ${
+                              selected
+                                ? 'bg-[#1D4ED8]/10 text-[#1D4ED8] dark:text-[#60A5FA] font-medium'
+                                : 'hover:bg-black/5 dark:hover:bg-white/5'
+                            }`}
+                          >
+                            <span>{t.deviceSortFields[field]}</span>
+                            {selected && <Check size={15} className="shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
                 <button
                   type="button"
-                  onClick={() => onPlayAll(filteredTracks, false)}
+                  onClick={() => onPlayAll(sortedAndFilteredTracks, false)}
                   className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-medium flex items-center gap-2 transition-colors"
                 >
                   <Play size={16} className="shrink-0" />
@@ -297,7 +445,7 @@ export function DeviceMusicView({
                 </button>
                 <button
                   type="button"
-                  onClick={() => onPlayAll(filteredTracks, true)}
+                  onClick={() => onPlayAll(sortedAndFilteredTracks, true)}
                   className="min-h-[44px] px-4 py-2 rounded-xl border border-black/12 dark:border-white/12 text-sm font-medium flex items-center gap-2 hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
                 >
                   <Shuffle size={16} className="shrink-0" />
@@ -390,18 +538,27 @@ export function DeviceMusicView({
             </>
           )}
         </div>
-      ) : filteredTracks.length === 0 ? (
+      ) : sortedAndFilteredTracks.length === 0 ? (
         <div className="py-10 px-6 rounded-2xl bg-white dark:bg-[#16191F] border border-black/8 dark:border-white/8 text-center text-sm text-[#6B7280] dark:text-[#9CA3AF]">
           {t.deviceNoSearchResults}
         </div>
       ) : (
         <div className="rounded-2xl bg-white dark:bg-[#16191F] border border-black/8 dark:border-white/8 divide-y divide-black/6 dark:divide-white/6 overflow-hidden">
-          {filteredTracks.map((tr) => {
+          {sortedAndFilteredTracks.map((tr) => {
             const isCurrent = tr.id === activeTrackId;
             const isMp3 = isMp3Track(tr);
+            const sizeBadge = sortField === 'size' ? formatFileSizeShort(getTrackSize(tr)) : null;
+            const dateBadge = sortField === 'date' ? formatShortDate(getTrackTimestamp(tr)) : null;
+            const fileNameHint =
+              sortField === 'fileName' && tr.fileName && tr.fileName !== tr.title
+                ? tr.fileName
+                : null;
             const metaParts = [
               tr.artist || t.deviceUnknownArtist,
               tr.albumTitle,
+              fileNameHint,
+              sizeBadge,
+              dateBadge,
               tr.durationSec > 0 ? formatDuration(tr.durationSec) : null,
               isCurrent && isPlaying ? t.nowPlaying : null,
             ].filter(Boolean);
@@ -415,7 +572,7 @@ export function DeviceMusicView({
               >
                 <button
                   type="button"
-                  onClick={() => onPlayTrack(tr, filteredTracks)}
+                  onClick={() => onPlayTrack(tr, sortedAndFilteredTracks)}
                   className="min-w-0 flex-1 py-1 flex items-center gap-3 text-left"
                 >
                   <DeviceTrackThumbnail track={tr} />
@@ -448,7 +605,7 @@ export function DeviceMusicView({
 
                 <button
                   type="button"
-                  onClick={() => onPlayTrack(tr, filteredTracks)}
+                  onClick={() => onPlayTrack(tr, sortedAndFilteredTracks)}
                   aria-label={`${t.play} ${tr.title}`}
                   className={`w-10 h-10 flex items-center justify-center rounded-lg shrink-0 ${
                     isCurrent

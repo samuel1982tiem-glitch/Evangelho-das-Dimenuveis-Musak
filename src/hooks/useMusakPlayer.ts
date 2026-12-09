@@ -170,6 +170,7 @@ export function useMusakPlayer(
         albumTitle: currentDeviceTrack.albumTitle,
         durationSec: currentDeviceTrack.durationSec,
         artworkDataUrl: currentDeviceTrack.artworkDataUrl || resolvedUrl,
+        sourceDeviceTrack: currentDeviceTrack,
         isDeviceTrack: true,
       };
     }

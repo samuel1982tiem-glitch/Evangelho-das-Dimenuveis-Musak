@@ -44,6 +44,7 @@ import { ImportView } from './components/ImportView';
 import { EqualizerModal, EqualizerView } from './components/EqualizerView';
 import { SettingsView } from './components/SettingsView';
 import { DeviceMusicView } from './components/DeviceMusicView';
+import { FileInfoModal } from './components/FileInfoModal';
 import { Id3TagEditorModal } from './components/Id3TagEditorModal';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { parseId3TagsFromFile } from './lib/id3';
@@ -115,6 +116,11 @@ export default function App() {
 
   const [lyricsTrack, setLyricsTrack] = useState<Track | null>(null);
   const [editingId3Track, setEditingId3Track] = useState<DeviceTrack | null>(null);
+  const [editingLibraryId3, setEditingLibraryId3] = useState<{
+    track: Track;
+    album: Album | null;
+  } | null>(null);
+  const [fileInfoModalOpen, setFileInfoModalOpen] = useState(false);
   const [equalizerModalOpen, setEqualizerModalOpen] = useState(false);
   const [playerExpanded, setPlayerExpanded] = useState(false);
 
@@ -214,10 +220,11 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (!player.currentDisplayTrack && playerExpanded) {
-      setPlayerExpanded(false);
+    if (!player.currentDisplayTrack) {
+      if (playerExpanded) setPlayerExpanded(false);
+      if (fileInfoModalOpen) setFileInfoModalOpen(false);
     }
-  }, [player.currentDisplayTrack, playerExpanded]);
+  }, [player.currentDisplayTrack, playerExpanded, fileInfoModalOpen]);
 
   const selectedAlbum = useMemo(
     () => albums.find((a) => a.id === selectedAlbumId) ?? null,
@@ -371,6 +378,9 @@ export default function App() {
             durationSec: item.durationSec,
             uri: item.uri,
             fileName: item.fileName,
+            fileSizeBytes: item.fileSizeBytes,
+            dateAddedMs: item.dateAddedMs,
+            lastModifiedMs: item.lastModifiedMs,
             artworkDataUrl: item.artworkDataUrl || prevArtByUri.get(item.uri),
           }));
           const seenUris = new Set(scanned.map((s) => s.uri));
@@ -408,6 +418,9 @@ export default function App() {
               durationSec: item.durationSec,
               uri: item.uri,
               fileName: item.fileName,
+              fileSizeBytes: item.fileSizeBytes,
+              dateAddedMs: item.dateAddedMs,
+              lastModifiedMs: item.lastModifiedMs,
               artworkDataUrl: item.artworkDataUrl || undefined,
             });
           }
@@ -471,6 +484,9 @@ export default function App() {
           file,
           artworkDataUrl,
           fileName: file.name,
+          fileSizeBytes: file.size,
+          dateAddedMs: file.lastModified,
+          lastModifiedMs: file.lastModified,
         });
       }
 
@@ -900,6 +916,19 @@ export default function App() {
         }}
         equalizerEnabled={equalizer.enabled}
         onOpenEqualizer={() => setEqualizerModalOpen(true)}
+        onOpenFileInfo={() => setFileInfoModalOpen(true)}
+        onOpenModifyId3={() => {
+          const current = player.currentDisplayTrack;
+          if (!current) return;
+          if (current.sourceTrack) {
+            setEditingLibraryId3({
+              track: current.sourceTrack,
+              album: albums.find((a) => a.id === current.sourceTrack!.albumId) ?? null,
+            });
+          } else if (current.sourceDeviceTrack) {
+            setEditingId3Track(current.sourceDeviceTrack);
+          }
+        }}
       />
 
       <EqualizerModal
@@ -922,11 +951,23 @@ export default function App() {
         }}
       />
 
-      <Id3TagEditorModal
-        isOpen={Boolean(editingId3Track)}
-        track={editingId3Track}
+      <FileInfoModal
+        isOpen={fileInfoModalOpen}
+        track={player.currentDisplayTrack}
         t={t}
-        onClose={() => setEditingId3Track(null)}
+        onClose={() => setFileInfoModalOpen(false)}
+      />
+
+      <Id3TagEditorModal
+        isOpen={Boolean(editingId3Track || editingLibraryId3)}
+        track={editingId3Track}
+        libraryTrack={editingLibraryId3?.track ?? null}
+        libraryAlbum={editingLibraryId3?.album ?? null}
+        t={t}
+        onClose={() => {
+          setEditingId3Track(null);
+          setEditingLibraryId3(null);
+        }}
         onUpdated={(updated, oldUri) => {
           if (oldUri) {
             player.invalidateDeviceArtwork(oldUri);
@@ -938,6 +979,14 @@ export default function App() {
             prev.map((item) => (item.id === updated.id ? updated : item))
           );
           setEditingId3Track(null);
+        }}
+        onLibraryTrackUpdated={(updatedTrack) => {
+          setTracks((prev) =>
+            prev
+              .map((tr) => (tr.id === updatedTrack.id ? updatedTrack : tr))
+              .sort((a, b) => a.trackNumber - b.trackNumber || a.createdAt - b.createdAt)
+          );
+          setEditingLibraryId3(null);
         }}
       />
 

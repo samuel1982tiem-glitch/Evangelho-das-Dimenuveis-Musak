@@ -200,6 +200,29 @@ export interface TranslationDictionary {
   id3PermissionReadOnlyError: string;
   id3SaveAsCopyButton: string;
   id3WebSaveNote: string;
+  deviceSortLabel: string;
+  deviceSortAsc: string;
+  deviceSortDesc: string;
+  deviceSortFields: Record<'title' | 'fileName' | 'date' | 'size' | 'artist' | 'duration', string>;
+  playerModifyId3: string;
+  playerFileInfo: string;
+  fileInfoModalTitle: string;
+  fileInfoLoading: string;
+  fileInfoFileName: string;
+  fileInfoSize: string;
+  fileInfoEncoding: string;
+  fileInfoBitrate: string;
+  fileInfoSampleRate: string;
+  fileInfoChannels: string;
+  fileInfoDuration: string;
+  fileInfoId3Tag: string;
+  fileInfoId3None: string;
+  fileInfoCreatedAt: string;
+  fileInfoModifiedAt: string;
+  fileInfoLocation: string;
+  fileInfoUnknown: string;
+  fileInfoMono: string;
+  fileInfoStereo: string;
 }
 
 const en: TranslationDictionary = {
@@ -423,6 +446,36 @@ const en: TranslationDictionary = {
   id3SaveAsCopyButton: 'Save Tagged MP3 Copy',
   id3WebSaveNote:
     'In browser mode, saving updates the track in the player and downloads the tagged MP3 file.',
+  deviceSortLabel: 'Sort',
+  deviceSortAsc: 'Ascending',
+  deviceSortDesc: 'Descending',
+  deviceSortFields: {
+    title: 'Song Title',
+    fileName: 'File Name',
+    date: 'Date',
+    size: 'File Size',
+    artist: 'Artist',
+    duration: 'Duration',
+  },
+  playerModifyId3: 'Modify ID3',
+  playerFileInfo: 'File Info',
+  fileInfoModalTitle: 'File Info',
+  fileInfoLoading: 'Inspecting audio file…',
+  fileInfoFileName: 'File Name',
+  fileInfoSize: 'File Size',
+  fileInfoEncoding: 'Format / Encoding',
+  fileInfoBitrate: 'Bitrate',
+  fileInfoSampleRate: 'Sample Rate',
+  fileInfoChannels: 'Channels',
+  fileInfoDuration: 'Duration',
+  fileInfoId3Tag: 'ID3 Tag',
+  fileInfoId3None: 'None',
+  fileInfoCreatedAt: 'Created / Added',
+  fileInfoModifiedAt: 'Last Modified',
+  fileInfoLocation: 'Location',
+  fileInfoUnknown: 'Unavailable',
+  fileInfoMono: 'Mono (1 ch)',
+  fileInfoStereo: 'Stereo (2 ch)',
 };
 
 const ptBR: TranslationDictionary = {
@@ -646,6 +699,36 @@ const ptBR: TranslationDictionary = {
   id3SaveAsCopyButton: 'Salvar Cópia MP3 com Tag',
   id3WebSaveNote:
     'No navegador, salvar atualiza a faixa no reprodutor e baixa o arquivo MP3 com a tag.',
+  deviceSortLabel: 'Ordenar',
+  deviceSortAsc: 'Crescente',
+  deviceSortDesc: 'Decrescente',
+  deviceSortFields: {
+    title: 'Título da Música',
+    fileName: 'Nome do Arquivo',
+    date: 'Data',
+    size: 'Tamanho',
+    artist: 'Artista',
+    duration: 'Duração',
+  },
+  playerModifyId3: 'Editar ID3',
+  playerFileInfo: 'Info do Arquivo',
+  fileInfoModalTitle: 'Informações do Arquivo',
+  fileInfoLoading: 'Analisando arquivo de áudio…',
+  fileInfoFileName: 'Nome do Arquivo',
+  fileInfoSize: 'Tamanho',
+  fileInfoEncoding: 'Formato / Codificação',
+  fileInfoBitrate: 'Taxa de Bits',
+  fileInfoSampleRate: 'Taxa de Amostragem',
+  fileInfoChannels: 'Canais',
+  fileInfoDuration: 'Duração',
+  fileInfoId3Tag: 'Tag ID3',
+  fileInfoId3None: 'Nenhuma',
+  fileInfoCreatedAt: 'Data de Criação / Adição',
+  fileInfoModifiedAt: 'Última Modificação',
+  fileInfoLocation: 'Localização',
+  fileInfoUnknown: 'Indisponível',
+  fileInfoMono: 'Mono (1 canal)',
+  fileInfoStereo: 'Estéreo (2 canais)',
 };
 
 export const translations: Record<Language, TranslationDictionary> = {

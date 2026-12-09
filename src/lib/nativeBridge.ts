@@ -71,6 +71,9 @@ export interface NativeDeviceTrack {
   uri: string;
   fileName: string;
   artworkDataUrl?: string;
+  fileSizeBytes?: number;
+  dateAddedMs?: number;
+  lastModifiedMs?: number;
 }
 
 export interface NativeDeviceId3ReadResult {
@@ -94,6 +97,22 @@ export interface NativeDeviceId3WriteResult {
   trackNumber: number;
   year: string;
   artworkDataUrl: string | null;
+}
+
+export interface NativeTrackFileInfoResult {
+  fileName: string;
+  fileSizeBytes: number;
+  mimeType: string;
+  encoding: string;
+  bitrateKbps: number;
+  isCbr320: boolean;
+  sampleRateHz: number;
+  channels: number;
+  durationSec: number;
+  tagVersion: string;
+  createdAtMs: number;
+  modifiedAtMs: number;
+  locationLabel: string;
 }
 
 export interface MusakNativePlugin {
@@ -153,9 +172,10 @@ export interface MusakNativePlugin {
     audioFileName?: string;
     maxSize?: number;
   }): Promise<{ artworkDataUrl: string | null }>;
-  readDeviceMp3Id3Tag(options: { uri: string }): Promise<NativeDeviceId3ReadResult>;
+  readDeviceMp3Id3Tag(options: { uri?: string; audioFileName?: string }): Promise<NativeDeviceId3ReadResult>;
   writeDeviceMp3Id3Tag(options: {
-    uri: string;
+    uri?: string;
+    audioFileName?: string;
     title: string;
     artist: string;
     album: string;
@@ -168,6 +188,7 @@ export interface MusakNativePlugin {
     saveAsCopy?: boolean;
     suggestedFileName?: string;
   }): Promise<NativeDeviceId3WriteResult>;
+  getTrackFileInfo(options: { uri?: string; audioFileName?: string }): Promise<NativeTrackFileInfoResult>;
   pickZipFile(): Promise<NativePickedZip>;
   importLibraryZip(options: { jobId: string; sourceUri: string }): Promise<NativeZipImportResult>;
   cancelZipImport(options: { jobId: string }): Promise<void>;
