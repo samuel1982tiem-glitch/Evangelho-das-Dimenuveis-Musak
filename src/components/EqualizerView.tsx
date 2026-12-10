@@ -9,7 +9,7 @@ import {
   EQUALIZER_PRESETS,
   getPresetBands,
 } from '../lib/equalizer';
-import type { EqualizerPresetId, EqualizerSettings } from '../types/musak';
+import type { EqualizerPresetId, EqualizerSettings, TuningReferenceHz } from '../types/musak';
 
 interface EqualizerPanelProps {
   equalizer: EqualizerSettings;
@@ -50,9 +50,11 @@ function buildCurvePath(bands: [number, number, number, number, number]): string
 }
 
 export function EqualizerPanel({ equalizer, t, onChange }: EqualizerPanelProps) {
-  const activePresetLabel = equalizer.enabled
+  const basePresetLabel = equalizer.enabled
     ? t.equalizerPresets[equalizer.preset]
     : t.equalizerOffLabel;
+  const activePresetLabel =
+    equalizer.tuningHz === 432 ? `${basePresetLabel} · 432 Hz` : basePresetLabel;
 
   const handleToggleEnabled = () => {
     onChange({
@@ -63,6 +65,7 @@ export function EqualizerPanel({ equalizer, t, onChange }: EqualizerPanelProps) 
 
   const handleSelectPreset = (presetId: Exclude<EqualizerPresetId, 'custom'>) => {
     onChange({
+      ...equalizer,
       enabled: true,
       preset: presetId,
       bands: getPresetBands(presetId),
@@ -73,9 +76,17 @@ export function EqualizerPanel({ equalizer, t, onChange }: EqualizerPanelProps) 
     const nextBands: [number, number, number, number, number] = [...equalizer.bands];
     nextBands[index] = clampBandGain(rawVal);
     onChange({
+      ...equalizer,
       enabled: true,
       preset: detectMatchingPreset(nextBands),
       bands: nextBands,
+    });
+  };
+
+  const handleSelectTuning = (tuningHz: TuningReferenceHz) => {
+    onChange({
+      ...equalizer,
+      tuningHz,
     });
   };
 
@@ -84,6 +95,7 @@ export function EqualizerPanel({ equalizer, t, onChange }: EqualizerPanelProps) 
       ...equalizer,
       preset: 'flat',
       bands: [0, 0, 0, 0, 0],
+      tuningHz: 440,
     });
   };
 
@@ -177,6 +189,59 @@ export function EqualizerPanel({ equalizer, t, onChange }: EqualizerPanelProps) 
             );
           })}
         </svg>
+      </div>
+
+      {/* Reference Tuning (440 Hz / 432 Hz) */}
+      <div className="space-y-2.5 pt-2 border-t border-black/8 dark:border-white/8">
+        <div className="space-y-0.5">
+          <div className="text-sm font-medium">{t.equalizerTuningLabel}</div>
+          <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] leading-relaxed">
+            {t.equalizerTuningSubtitle}
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={t.equalizerTuningLabel}>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={equalizer.tuningHz === 440}
+            onClick={() => handleSelectTuning(440)}
+            className={`min-h-[52px] px-3 py-2 rounded-xl border text-left transition-colors ${
+              equalizer.tuningHz === 440
+                ? 'bg-[#1D4ED8] border-[#1D4ED8] text-white'
+                : 'bg-transparent border-black/10 dark:border-white/10 text-[#111318] dark:text-[#F2F4F7] hover:bg-black/5 dark:hover:bg-white/5'
+            }`}
+          >
+            <div className="text-sm font-semibold font-mono-tabular">{t.equalizerTuning440Title}</div>
+            <div
+              className={`text-xs break-words ${
+                equalizer.tuningHz === 440 ? 'text-white/85' : 'text-[#6B7280] dark:text-[#9CA3AF]'
+              }`}
+            >
+              {t.equalizerTuning440Desc}
+            </div>
+          </button>
+
+          <button
+            type="button"
+            role="radio"
+            aria-checked={equalizer.tuningHz === 432}
+            onClick={() => handleSelectTuning(432)}
+            className={`min-h-[52px] px-3 py-2 rounded-xl border text-left transition-colors ${
+              equalizer.tuningHz === 432
+                ? 'bg-[#1D4ED8] border-[#1D4ED8] text-white'
+                : 'bg-transparent border-black/10 dark:border-white/10 text-[#111318] dark:text-[#F2F4F7] hover:bg-black/5 dark:hover:bg-white/5'
+            }`}
+          >
+            <div className="text-sm font-semibold font-mono-tabular">{t.equalizerTuning432Title}</div>
+            <div
+              className={`text-xs break-words ${
+                equalizer.tuningHz === 432 ? 'text-white/85' : 'text-[#6B7280] dark:text-[#9CA3AF]'
+              }`}
+            >
+              {t.equalizerTuning432Desc}
+            </div>
+          </button>
+        </div>
       </div>
 
       {/* Presets */}

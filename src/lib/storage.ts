@@ -8,7 +8,12 @@ import type {
   Track,
 } from '../types/musak';
 import { detectDefaultLanguage } from '../i18n/translations';
-import { clampBandGain, DEFAULT_EQUALIZER_SETTINGS, EQUALIZER_PRESETS } from './equalizer';
+import {
+  clampBandGain,
+  DEFAULT_EQUALIZER_SETTINGS,
+  EQUALIZER_PRESETS,
+  normalizeTuningHz,
+} from './equalizer';
 import { isAndroidNative, MusakNative } from './nativeBridge';
 
 const DB_NAME = 'musak_offline_v1';
@@ -125,6 +130,7 @@ export async function loadEqualizerPreference(): Promise<EqualizerSettings> {
           enabled: parsed.enabled,
           preset,
           bands,
+          tuningHz: normalizeTuningHz(parsed.tuningHz),
         };
       }
     }

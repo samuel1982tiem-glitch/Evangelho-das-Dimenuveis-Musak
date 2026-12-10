@@ -162,7 +162,7 @@ export interface MusakNativePlugin {
   setVolume(options: { volume: number }): Promise<void>;
   setShuffle(options: { shuffle: boolean }): Promise<void>;
   setRepeatMode(options: { repeatMode: RepeatMode }): Promise<void>;
-  setEqualizer(options: { enabled: boolean; bands: number[] }): Promise<void>;
+  setEqualizer(options: { enabled: boolean; bands: number[]; tuningHz?: 440 | 432 }): Promise<void>;
   getPlaybackState(): Promise<NativePlaybackState>;
   checkDeviceAudioPermission(): Promise<{ granted: boolean }>;
   scanDeviceAudio(): Promise<{ granted: boolean; tracks: NativeDeviceTrack[] }>;

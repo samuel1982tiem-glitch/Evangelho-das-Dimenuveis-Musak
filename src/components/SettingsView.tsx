@@ -137,6 +137,7 @@ export function SettingsView({
               {equalizer.enabled
                 ? t.equalizerPresets[equalizer.preset]
                 : t.equalizerOffLabel}
+              {equalizer.tuningHz === 432 ? ' · 432 Hz' : ''}
             </p>
             <button
               type="button"

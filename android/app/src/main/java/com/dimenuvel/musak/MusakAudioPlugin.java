@@ -2924,6 +2924,8 @@ public class MusakAudioPlugin extends Plugin {
     @PluginMethod
     public void setEqualizer(PluginCall call) {
         boolean enabled = call.getBoolean("enabled", false);
+        int rawTuning = call.getInt("tuningHz", 440);
+        int tuningHz = rawTuning == 432 ? 432 : 440;
         JSArray bandsArr = call.getArray("bands");
         double[] bands = new double[]{0.0, 0.0, 0.0, 0.0, 0.0};
         if (bandsArr != null) {
@@ -2939,6 +2941,7 @@ public class MusakAudioPlugin extends Plugin {
             if (mediaController != null) {
                 Bundle args = new Bundle();
                 args.putBoolean("enabled", enabled);
+                args.putInt("tuningHz", tuningHz);
                 args.putDoubleArray("bands", bands);
                 SessionCommand cmd = new SessionCommand(MusakPlaybackService.ACTION_SET_EQ, Bundle.EMPTY);
                 mediaController.sendCustomCommand(cmd, args);

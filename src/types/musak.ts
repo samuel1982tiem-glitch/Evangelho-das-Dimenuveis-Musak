@@ -87,10 +87,13 @@ export type EqualizerPresetId =
   | 'treble_boost'
   | 'custom';
 
+export type TuningReferenceHz = 440 | 432;
+
 export interface EqualizerSettings {
   enabled: boolean;
   preset: EqualizerPresetId;
   bands: [number, number, number, number, number];
+  tuningHz: TuningReferenceHz;
 }
 
 export interface DeviceTrack {

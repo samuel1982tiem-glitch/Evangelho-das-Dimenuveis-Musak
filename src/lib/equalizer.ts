@@ -1,4 +1,4 @@
-import type { EqualizerPresetId, EqualizerSettings } from '../types/musak';
+import type { EqualizerPresetId, EqualizerSettings, TuningReferenceHz } from '../types/musak';
 
 export interface EqualizerBandMeta {
   index: number;
@@ -34,11 +34,18 @@ export const EQUALIZER_PRESETS: EqualizerPresetDefinition[] = [
   { id: 'treble_boost', bands: [0, 0, 1, 4, 6] },
 ];
 
+export const TUNING_432_RATIO = 432 / 440;
+
 export const DEFAULT_EQUALIZER_SETTINGS: EqualizerSettings = {
   enabled: false,
   preset: 'flat',
   bands: [0, 0, 0, 0, 0],
+  tuningHz: 440,
 };
+
+export function normalizeTuningHz(value: unknown): TuningReferenceHz {
+  return value === 432 ? 432 : 440;
+}
 
 export function clampBandGain(value: number): number {
   if (!Number.isFinite(value)) return 0;

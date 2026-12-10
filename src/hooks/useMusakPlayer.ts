@@ -7,11 +7,27 @@ import type {
   PlayerDisplayTrack,
   RepeatMode,
   Track,
+  TuningReferenceHz,
 } from '../types/musak';
-import { EQUALIZER_BANDS } from '../lib/equalizer';
+import { EQUALIZER_BANDS, TUNING_432_RATIO } from '../lib/equalizer';
 import { fetchNativeArtwork } from '../lib/deviceArtworkLoader';
 import { isAndroidNative, MusakNative } from '../lib/nativeBridge';
 import { readArtworkDataUrl, readAudioPlaybackUrl } from '../lib/storage';
+
+function applyWebAudioTuning(audio: HTMLAudioElement, tuningHz: TuningReferenceHz) {
+  const rate = tuningHz === 432 ? TUNING_432_RATIO : 1;
+  const anyAudio = audio as HTMLAudioElement & {
+    preservesPitch?: boolean;
+    mozPreservesPitch?: boolean;
+    webkitPreservesPitch?: boolean;
+  };
+  const preserve = tuningHz !== 432;
+  if ('preservesPitch' in anyAudio) anyAudio.preservesPitch = preserve;
+  if ('mozPreservesPitch' in anyAudio) anyAudio.mozPreservesPitch = preserve;
+  if ('webkitPreservesPitch' in anyAudio) anyAudio.webkitPreservesPitch = preserve;
+  audio.defaultPlaybackRate = rate;
+  audio.playbackRate = rate;
+}
 
 const INITIAL_STATE: PlaybackState = {
   currentTrackId: null,
@@ -251,7 +267,9 @@ export function useMusakPlayer(
       activeObjectUrlRef.current = url;
       audio.src = url;
       audio.volume = stateRef.current.volume;
+      applyWebAudioTuning(audio, eqSettingsRef.current.tuningHz);
       audio.load();
+      applyWebAudioTuning(audio, eqSettingsRef.current.tuningHz);
 
       setState((prev) => ({
         ...prev,
@@ -354,6 +372,7 @@ export function useMusakPlayer(
         await MusakNative.setEqualizer({
           enabled: eqSettingsRef.current.enabled,
           bands: eqSettingsRef.current.bands,
+          tuningHz: eqSettingsRef.current.tuningHz,
         }).catch(() => undefined);
         await MusakNative.setPlaybackQueue({
           items: nativeItems,
@@ -421,6 +440,7 @@ export function useMusakPlayer(
         await MusakNative.setEqualizer({
           enabled: eqSettingsRef.current.enabled,
           bands: eqSettingsRef.current.bands,
+          tuningHz: eqSettingsRef.current.tuningHz,
         }).catch(() => undefined);
         await MusakNative.setPlaybackQueue({
           items: nativeItems,
@@ -696,10 +716,15 @@ export function useMusakPlayer(
             : prev.durationSec,
       }));
     };
+    const onLoadedMetadata = () => {
+      applyWebAudioTuning(audio, eqSettingsRef.current.tuningHz);
+      onTimeUpdate();
+    };
     const onPlay = () => {
       if (audioCtxRef.current?.state === 'suspended') {
         void audioCtxRef.current.resume().catch(() => undefined);
       }
+      applyWebAudioTuning(audio, eqSettingsRef.current.tuningHz);
       setState((prev) => ({ ...prev, isPlaying: true }));
     };
     const onPause = () => setState((prev) => ({ ...prev, isPlaying: false }));
@@ -713,7 +738,7 @@ export function useMusakPlayer(
     };
 
     audio.addEventListener('timeupdate', onTimeUpdate);
-    audio.addEventListener('loadedmetadata', onTimeUpdate);
+    audio.addEventListener('loadedmetadata', onLoadedMetadata);
     audio.addEventListener('play', onPlay);
     audio.addEventListener('pause', onPause);
     audio.addEventListener('ended', onEnded);
@@ -741,7 +766,7 @@ export function useMusakPlayer(
     return () => {
       audio.pause();
       audio.removeEventListener('timeupdate', onTimeUpdate);
-      audio.removeEventListener('loadedmetadata', onTimeUpdate);
+      audio.removeEventListener('loadedmetadata', onLoadedMetadata);
       audio.removeEventListener('play', onPlay);
       audio.removeEventListener('pause', onPause);
       audio.removeEventListener('ended', onEnded);
@@ -757,18 +782,22 @@ export function useMusakPlayer(
     };
   }, [next, previous, seekTo, togglePlayPause]);
 
-  // Sync Equalizer settings to active Web Audio filters or Android ExoPlayer
+  // Sync Equalizer & 432Hz/440Hz tuning settings to active Web Audio or Android ExoPlayer
   useEffect(() => {
     if (isAndroidNative()) {
       void MusakNative.setEqualizer({
         enabled: equalizer.enabled,
         bands: equalizer.bands,
+        tuningHz: equalizer.tuningHz,
       }).catch(() => undefined);
       return;
     }
     eqFiltersRef.current.forEach((filter, idx) => {
       filter.gain.value = equalizer.enabled ? (equalizer.bands[idx] ?? 0) : 0;
     });
+    if (audioRef.current) {
+      applyWebAudioTuning(audioRef.current, equalizer.tuningHz);
+    }
   }, [equalizer]);
 
   const invalidateDeviceArtwork = useCallback((uri: string) => {

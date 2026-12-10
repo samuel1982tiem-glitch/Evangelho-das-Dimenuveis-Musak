@@ -914,7 +914,7 @@ export default function App() {
           setPlayerExpanded(false);
           setLyricsTrack(tr);
         }}
-        equalizerEnabled={equalizer.enabled}
+        equalizerEnabled={equalizer.enabled || equalizer.tuningHz === 432}
         onOpenEqualizer={() => setEqualizerModalOpen(true)}
         onOpenFileInfo={() => setFileInfoModalOpen(true)}
         onOpenModifyId3={() => {

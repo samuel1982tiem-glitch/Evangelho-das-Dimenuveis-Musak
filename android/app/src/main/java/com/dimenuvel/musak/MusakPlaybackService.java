@@ -10,6 +10,7 @@ import androidx.core.app.NotificationManagerCompat;
 import androidx.core.app.ServiceCompat;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
+import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.session.CommandButton;
@@ -36,6 +37,7 @@ public class MusakPlaybackService extends MediaSessionService {
     private android.media.audiofx.Equalizer audioEqualizer;
     private int currentEqSessionId = C.AUDIO_SESSION_ID_UNSET;
     private boolean eqEnabled = false;
+    private int tuningHz = 440;
     private final double[] eqBandsDb = new double[]{0.0, 0.0, 0.0, 0.0, 0.0};
 
     @SuppressLint("UnsafeOptInUsageError")
@@ -79,6 +81,7 @@ public class MusakPlaybackService extends MediaSessionService {
             }
         });
         attachOrUpdateEqualizer(player.getAudioSessionId());
+        applyTuningParameters();
 
         Intent openAppIntent = new Intent(this, MainActivity.class);
         openAppIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -204,6 +207,16 @@ public class MusakPlaybackService extends MediaSessionService {
         }
     }
 
+    private void applyTuningParameters() {
+        if (player == null) return;
+        if (tuningHz == 432) {
+            float ratio = 432.0f / 440.0f;
+            player.setPlaybackParameters(new PlaybackParameters(ratio, ratio));
+        } else {
+            player.setPlaybackParameters(PlaybackParameters.DEFAULT);
+        }
+    }
+
     @Override
     public void onDestroy() {
         clearNotificationAndStopForeground();
@@ -259,6 +272,8 @@ public class MusakPlaybackService extends MediaSessionService {
             }
             if (ACTION_SET_EQ.equals(customCommand.customAction)) {
                 eqEnabled = args.getBoolean("enabled", false);
+                int requestedTuning = args.getInt("tuningHz", 440);
+                tuningHz = requestedTuning == 432 ? 432 : 440;
                 double[] bands = args.getDoubleArray("bands");
                 if (bands != null) {
                     for (int i = 0; i < Math.min(eqBandsDb.length, bands.length); i++) {
@@ -266,6 +281,7 @@ public class MusakPlaybackService extends MediaSessionService {
                     }
                 }
                 attachOrUpdateEqualizer(player != null ? player.getAudioSessionId() : C.AUDIO_SESSION_ID_UNSET);
+                applyTuningParameters();
                 return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
             }
             return MediaSession.Callback.super.onCustomCommand(session, controller, customCommand, args);

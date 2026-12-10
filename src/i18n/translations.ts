@@ -120,6 +120,12 @@ export interface TranslationDictionary {
   equalizerPresetsLabel: string;
   equalizerBandsLabel: string;
   equalizerReset: string;
+  equalizerTuningLabel: string;
+  equalizerTuningSubtitle: string;
+  equalizerTuning440Title: string;
+  equalizerTuning440Desc: string;
+  equalizerTuning432Title: string;
+  equalizerTuning432Desc: string;
   equalizerPresets: Record<
     | 'flat'
     | 'bass_boost'
@@ -363,6 +369,12 @@ const en: TranslationDictionary = {
   equalizerPresetsLabel: 'Presets',
   equalizerBandsLabel: 'Frequency Bands',
   equalizerReset: 'Reset',
+  equalizerTuningLabel: 'Reference Tuning',
+  equalizerTuningSubtitle: 'Switch playback pitch between standard 440 Hz and 432 Hz tuning.',
+  equalizerTuning440Title: '440 Hz',
+  equalizerTuning440Desc: 'Standard concert pitch',
+  equalizerTuning432Title: '432 Hz',
+  equalizerTuning432Desc: 'Lowered pitch (-31.77 cents)',
   equalizerPresets: {
     flat: 'Flat',
     bass_boost: 'Bass Boost',
@@ -616,6 +628,12 @@ const ptBR: TranslationDictionary = {
   equalizerPresetsLabel: 'Predefinições',
   equalizerBandsLabel: 'Faixas de Frequência',
   equalizerReset: 'Redefinir',
+  equalizerTuningLabel: 'Afinação de Referência',
+  equalizerTuningSubtitle: 'Alterne a afinação da reprodução entre o padrão de 440 Hz e 432 Hz.',
+  equalizerTuning440Title: '440 Hz',
+  equalizerTuning440Desc: 'Afinação padrão',
+  equalizerTuning432Title: '432 Hz',
+  equalizerTuning432Desc: 'Afinação reduzida (-31,77 cents)',
   equalizerPresets: {
     flat: 'Plano',
     bass_boost: 'Graves',
